@@ -8,17 +8,17 @@ acceptance check passing. Tick the box when done.
 - [x] **0.1 Repo skeleton.** Layout from CLAUDE.md, `go.mod`, `Makefile`, empty packages with
   doc comments, `cmd/zeroban` with `serve`, `engine`, `version` subcommands (stubs).
   *Check:* `make build` produces a static binary; `zeroban version` prints the version.
-- [ ] **0.2 Store.** SQLite schema + migrations: `settings`, `tunnels`, `forwards`, `events`,
+- [x] **0.2 Store.** SQLite schema + migrations: `settings`, `tunnels`, `forwards`, `events`,
   `soak_results`. Typed CRUD in `internal/store`.
   *Check:* unit tests for every CRUD function and migration from empty DB.
-- [ ] **0.3 Logging + sysutil.** slog setup (JSON to stdout/journald), rate-limited logger
+- [x] **0.3 Logging + sysutil.** slog setup (JSON to stdout/journald), rate-limited logger
   helper, `sysutil.Run(ctx, timeout, cmd, args...)`.
   *Check:* unit tests; rate limiter emits first event + summary.
-- [ ] **0.4 systemd + installer.** `deploy/zeroban.service`, `deploy/zeroban-engine@.service`,
+- [x] **0.4 systemd + installer.** `deploy/zeroban.service`, `deploy/zeroban-engine@.service`,
   `install.sh` (download release, verify SHA256, install units, generate panel password,
   random port, random path, self-signed cert; print them once). Offline mode from a bundle.
   *Check:* shellcheck clean; dry-run mode prints actions.
-- [ ] **0.5 CI + release.** GitHub Actions: lint, test, build amd64/arm64, `SHA256SUMS`,
+- [x] **0.5 CI + release.** GitHub Actions: lint, test, build amd64/arm64, `SHA256SUMS`,
   offline bundle, release on tag.
   *Check:* workflow passes on a test tag.
 
