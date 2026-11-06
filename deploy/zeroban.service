@@ -1,0 +1,17 @@
+[Unit]
+Description=ZeroBan tunnel panel and control agent
+Documentation=https://github.com/MmadF14/ZeroBan-Tunnels
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# Runs as root: manages TUN devices, nftables rules, routes and engine units.
+ExecStart=/usr/local/bin/zeroban serve
+# Restart only when the process fails; never on a timer.
+Restart=on-failure
+RestartSec=3
+LimitNOFILE=1048576
+
+[Install]
+WantedBy=multi-user.target

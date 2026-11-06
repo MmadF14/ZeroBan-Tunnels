@@ -1,0 +1,17 @@
+[Unit]
+Description=ZeroBan tunnel engine %i
+Documentation=https://github.com/MmadF14/ZeroBan-Tunnels
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# Runs as root: owns the zb-%i TUN device.
+ExecStart=/usr/local/bin/zeroban engine %i
+# Restart only when the engine fails; never on a timer.
+Restart=on-failure
+RestartSec=2
+LimitNOFILE=1048576
+
+[Install]
+WantedBy=multi-user.target
