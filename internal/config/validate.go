@@ -1,0 +1,98 @@
+package config
+
+import (
+	"errors"
+	"fmt"
+	"net/netip"
+	"regexp"
+)
+
+// ErrInvalid wraps every validation failure.
+var ErrInvalid = errors.New("invalid config")
+
+// Tunnel names become interface names "zb-<name>"; Linux allows 15 bytes.
+var tunnelNameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,11}$`)
+
+func invalid(format string, args ...any) error {
+	return fmt.Errorf("%w: %s", ErrInvalid, fmt.Sprintf(format, args...))
+}
+
+func validPort(p int) bool { return p >= 1 && p <= 65535 }
+
+// ValidMethod reports whether m is a known carrier.
+func ValidMethod(m Method) bool { return m == MethodUDPAEAD || m == MethodTLSRev }
+
+// Validate checks a tunnel before it is stored.
+func (t *Tunnel) Validate() error {
+	switch {
+	case !tunnelNameRe.MatchString(t.Name):
+		return invalid("tunnel name %q: use 1-12 chars a-z, 0-9, '-'", t.Name)
+	case t.Role != RoleIran && t.Role != RoleKharej:
+		return invalid("role %q", t.Role)
+	case !ValidMethod(t.Method):
+		return invalid("method %q", t.Method)
+	case t.IranAddr == "":
+		return invalid("iran address is empty")
+	case !validPort(t.Port):
+		return invalid("port %d out of range", t.Port)
+	case len(t.Secret) != SecretSize:
+		return invalid("secret is %d bytes, want %d", len(t.Secret), SecretSize)
+	case t.MTU < 576 || t.MTU > 9000:
+		return invalid("mtu %d out of range 576-9000", t.MTU)
+	}
+	return validSubnet(t.Subnet)
+}
+
+func validSubnet(s string) error {
+	p, err := netip.ParsePrefix(s)
+	if err != nil {
+		return invalid("subnet %q: %v", s, err)
+	}
+	if !p.Addr().Is4() || p.Bits() != 30 || p.Masked() != p {
+		return invalid("subnet %q: want an IPv4 /30 network address", s)
+	}
+	return nil
+}
+
+// Validate checks a forward before it is stored.
+func (f *Forward) Validate() error {
+	switch {
+	case f.TunnelID <= 0:
+		return invalid("forward has no tunnel")
+	case f.Proto != ProtoTCP && f.Proto != ProtoUDP:
+		return invalid("proto %q", f.Proto)
+	case !validPort(f.PublicPort):
+		return invalid("public port %d out of range", f.PublicPort)
+	case !validPort(f.DestPort):
+		return invalid("dest port %d out of range", f.DestPort)
+	case f.Mode != ModePreserveIP && f.Mode != ModeSNAT:
+		return invalid("mode %q", f.Mode)
+	}
+	return nil
+}
+
+// Validate checks an event before it is stored.
+func (e *Event) Validate() error {
+	switch {
+	case e.Level != LevelInfo && e.Level != LevelWarn && e.Level != LevelError:
+		return invalid("event level %q", e.Level)
+	case e.Kind == "":
+		return invalid("event kind is empty")
+	}
+	return nil
+}
+
+// Validate checks a soak result before it is stored.
+func (r *SoakResult) Validate() error {
+	switch {
+	case !ValidMethod(r.Method):
+		return invalid("method %q", r.Method)
+	case !validPort(r.Port):
+		return invalid("port %d out of range", r.Port)
+	case r.StartedAt.IsZero():
+		return invalid("soak start time is zero")
+	case !r.EndedAt.IsZero() && r.EndedAt.Before(r.StartedAt):
+		return invalid("soak ends before it starts")
+	}
+	return nil
+}

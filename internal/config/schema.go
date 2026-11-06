@@ -1,0 +1,71 @@
+package config
+
+// Migrations is the ordered list of schema migrations. Migration i (0-based)
+// brings the database to schema version i+1, recorded in PRAGMA user_version.
+// Never edit a released migration; append a new one instead.
+var Migrations = []string{
+	// 1: initial schema.
+	`
+CREATE TABLE settings (
+	key        TEXT PRIMARY KEY,
+	value      TEXT NOT NULL,
+	updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE tunnels (
+	id         INTEGER PRIMARY KEY,
+	name       TEXT NOT NULL UNIQUE,
+	role       TEXT NOT NULL CHECK (role IN ('iran', 'kharej')),
+	method     TEXT NOT NULL CHECK (method IN ('udp-aead', 'tls-rev')),
+	iran_addr  TEXT NOT NULL,
+	port       INTEGER NOT NULL CHECK (port BETWEEN 1 AND 65535),
+	secret     BLOB NOT NULL CHECK (length(secret) = 32),
+	sni        TEXT NOT NULL DEFAULT '',
+	profile    TEXT NOT NULL DEFAULT '',
+	subnet     TEXT NOT NULL,
+	mtu        INTEGER NOT NULL CHECK (mtu BETWEEN 576 AND 9000),
+	enabled    INTEGER NOT NULL DEFAULT 1,
+	created_at INTEGER NOT NULL,
+	updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE forwards (
+	id          INTEGER PRIMARY KEY,
+	tunnel_id   INTEGER NOT NULL REFERENCES tunnels(id) ON DELETE CASCADE,
+	proto       TEXT NOT NULL CHECK (proto IN ('tcp', 'udp')),
+	public_port INTEGER NOT NULL CHECK (public_port BETWEEN 1 AND 65535),
+	dest_port   INTEGER NOT NULL CHECK (dest_port BETWEEN 1 AND 65535),
+	mode        TEXT NOT NULL CHECK (mode IN ('preserve-ip', 'snat')),
+	enabled     INTEGER NOT NULL DEFAULT 1,
+	created_at  INTEGER NOT NULL,
+	updated_at  INTEGER NOT NULL,
+	UNIQUE (proto, public_port)
+);
+CREATE INDEX forwards_tunnel ON forwards(tunnel_id);
+
+CREATE TABLE events (
+	id        INTEGER PRIMARY KEY,
+	tunnel_id INTEGER REFERENCES tunnels(id) ON DELETE SET NULL,
+	at        INTEGER NOT NULL,
+	level     TEXT NOT NULL CHECK (level IN ('info', 'warn', 'error')),
+	kind      TEXT NOT NULL,
+	message   TEXT NOT NULL
+);
+CREATE INDEX events_tunnel_at ON events(tunnel_id, at);
+CREATE INDEX events_at ON events(at);
+
+CREATE TABLE soak_results (
+	id           INTEGER PRIMARY KEY,
+	method       TEXT NOT NULL CHECK (method IN ('udp-aead', 'tls-rev')),
+	port         INTEGER NOT NULL CHECK (port BETWEEN 1 AND 65535),
+	started_at   INTEGER NOT NULL,
+	ended_at     INTEGER,
+	death_reason TEXT NOT NULL DEFAULT '',
+	notes        TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX soak_results_method ON soak_results(method, started_at);
+`,
+}
+
+// SchemaVersion is the schema version this binary expects.
+func SchemaVersion() int { return len(Migrations) }
