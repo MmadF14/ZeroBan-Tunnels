@@ -15,7 +15,9 @@ GO="${GO:-go}"
 
 die() { printf 'build-dist: %s\n' "$*" >&2; exit 1; }
 
-[ -f go.mod ] && [ -d deploy ] || die "run from the repository root"
+if [ ! -f go.mod ] || [ ! -d deploy ]; then
+	die "run from the repository root"
+fi
 
 rm -rf "$DIST"
 mkdir -p "$DIST"
