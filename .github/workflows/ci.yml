@@ -36,8 +36,18 @@ jobs:
       - name: Unit tests
         run: make test
 
+  netns:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Integration tests in network namespaces (root)
+        run: sudo -E env "PATH=$PATH" make netns-test
+
   dist:
-    needs: [lint, test]
+    needs: [lint, test, netns]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
