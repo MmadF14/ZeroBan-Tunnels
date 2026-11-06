@@ -24,7 +24,7 @@ acceptance check passing. Tick the box when done.
 
 ## Phase 1 — data plane
 
-- [ ] **1.1 crypto.** HKDF key derivation (per direction), AEAD wrapper (AES-GCM / ChaCha
+- [x] **1.1 crypto.** HKDF key derivation (per direction), AEAD wrapper (AES-GCM / ChaCha
   auto-select), nonce from sequence, sliding replay window (≥ 4096).
   *Check:* tests for replay, reorder within window, old packet rejection, wrong key.
 - [ ] **1.2 TUN.** Create/configure `zb-<name>` (address, peer, MTU) via netlink; read/write
