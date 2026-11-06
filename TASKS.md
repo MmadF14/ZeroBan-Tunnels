@@ -5,7 +5,7 @@ acceptance check passing. Tick the box when done.
 
 ## Phase 0 — skeleton
 
-- [ ] **0.1 Repo skeleton.** Layout from CLAUDE.md, `go.mod`, `Makefile`, empty packages with
+- [x] **0.1 Repo skeleton.** Layout from CLAUDE.md, `go.mod`, `Makefile`, empty packages with
   doc comments, `cmd/zeroban` with `serve`, `engine`, `version` subcommands (stubs).
   *Check:* `make build` produces a static binary; `zeroban version` prints the version.
 - [ ] **0.2 Store.** SQLite schema + migrations: `settings`, `tunnels`, `forwards`, `events`,
