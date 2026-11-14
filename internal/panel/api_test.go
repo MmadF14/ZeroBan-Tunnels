@@ -1,0 +1,381 @@
+package panel
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/MmadF14/zeroban-tunnels/internal/config"
+	"github.com/MmadF14/zeroban-tunnels/internal/store"
+)
+
+func setupTestServer(t *testing.T, prefix string) (*Server, *store.Store) {
+	t.Helper()
+	dir := t.TempDir()
+	st, err := store.Open(context.Background(), filepath.Join(dir, "panel_test.db"))
+	if err != nil {
+		t.Fatalf("store.Open: %v", err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+
+	srv, err := NewServer(ServerConfig{
+		Store:      st,
+		PathPrefix: prefix,
+		SessionTTL: 1 * time.Hour,
+	})
+	if err != nil {
+		t.Fatalf("NewServer: %v", err)
+	}
+
+	return srv, st
+}
+
+func TestArgon2PasswordHashing(t *testing.T) {
+	password := "supersecret123"
+	hash, err := HashPassword(password)
+	if err != nil {
+		t.Fatalf("HashPassword: %v", err)
+	}
+
+	ok, err := VerifyPassword(password, hash)
+	if err != nil {
+		t.Fatalf("VerifyPassword: %v", err)
+	}
+	if !ok {
+		t.Error("expected password to match hash")
+	}
+
+	ok, err = VerifyPassword("wrongpassword", hash)
+	if err != nil {
+		t.Fatalf("VerifyPassword wrong: %v", err)
+	}
+	if ok {
+		t.Error("wrong password should not match hash")
+	}
+}
+
+func TestAuthRequiredOnEveryRoute(t *testing.T) {
+	srv, _ := setupTestServer(t, "")
+	router := srv.Router()
+
+	endpoints := []struct {
+		method string
+		path   string
+	}{
+		{http.MethodPost, "/api/auth/logout"},
+		{http.MethodGet, "/api/auth/me"},
+		{http.MethodGet, "/api/tunnels"},
+		{http.MethodPost, "/api/tunnels"},
+		{http.MethodGet, "/api/tunnels/1"},
+		{http.MethodPut, "/api/tunnels/1"},
+		{http.MethodDelete, "/api/tunnels/1"},
+		{http.MethodGet, "/api/tunnels/1/pair"},
+		{http.MethodPost, "/api/tunnels/pair"},
+		{http.MethodGet, "/api/forwards"},
+		{http.MethodPost, "/api/forwards"},
+		{http.MethodGet, "/api/forwards/1"},
+		{http.MethodPut, "/api/forwards/1"},
+		{http.MethodDelete, "/api/forwards/1"},
+		{http.MethodGet, "/api/health"},
+		{http.MethodGet, "/api/events"},
+		{http.MethodPost, "/api/diag/pmtu"},
+		{http.MethodPost, "/api/diag/tcp"},
+		{http.MethodPost, "/api/diag/traceroute"},
+		{http.MethodPost, "/api/diag/clock"},
+		{http.MethodPost, "/api/diag/ban-check"},
+		{http.MethodGet, "/api/diag/conntrack"},
+		{http.MethodGet, "/api/settings"},
+		{http.MethodPut, "/api/settings"},
+		{http.MethodPut, "/api/settings/password"},
+		{http.MethodPost, "/api/preview"},
+		{http.MethodPost, "/api/apply"},
+		{http.MethodPost, "/api/verify"},
+	}
+
+	for _, ep := range endpoints {
+		t.Run(fmt.Sprintf("%s %s", ep.method, ep.path), func(t *testing.T) {
+			req := httptest.NewRequest(ep.method, ep.path, bytes.NewBufferString("{}"))
+			rec := httptest.NewRecorder()
+			router.ServeHTTP(rec, req)
+
+			if rec.Code != http.StatusUnauthorized {
+				t.Errorf("expected 401 Unauthorized, got %d for %s %s (body: %s)",
+					rec.Code, ep.method, ep.path, rec.Body.String())
+			}
+		})
+	}
+}
+
+func TestLoginAndSessionLifecycle(t *testing.T) {
+	srv, st := setupTestServer(t, "")
+	router := srv.Router()
+
+	// Initialize password
+	hash, err := HashPassword("adminpass")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetSetting(context.Background(), "password_hash", hash); err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. Wrong password
+	badBody, _ := json.Marshal(LoginRequest{Username: "admin", Password: "wrong"})
+	req := httptest.NewRequest(http.MethodPost, "/api/auth/login", bytes.NewBuffer(badBody))
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 for wrong password, got %d", rec.Code)
+	}
+
+	// 2. Correct password
+	goodBody, _ := json.Marshal(LoginRequest{Username: "admin", Password: "adminpass"})
+	req = httptest.NewRequest(http.MethodPost, "/api/auth/login", bytes.NewBuffer(goodBody))
+	rec = httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 for good password, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	var loginResp LoginResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &loginResp); err != nil {
+		t.Fatal(err)
+	}
+	if loginResp.Token == "" {
+		t.Fatal("expected non-empty session token")
+	}
+
+	// Check cookie
+	cookies := rec.Result().Cookies()
+	var sessionCookie *http.Cookie
+	for _, c := range cookies {
+		if c.Name == SessionCookieName {
+			sessionCookie = c
+			break
+		}
+	}
+	if sessionCookie == nil {
+		t.Fatal("expected session cookie in response")
+	}
+
+	// 3. Access protected route /api/auth/me using cookie
+	req = httptest.NewRequest(http.MethodGet, "/api/auth/me", nil)
+	req.AddCookie(sessionCookie)
+	rec = httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 for me endpoint, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	// 4. Access protected route using Authorization Bearer token
+	req = httptest.NewRequest(http.MethodGet, "/api/auth/me", nil)
+	req.Header.Set("Authorization", "Bearer "+loginResp.Token)
+	rec = httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 with bearer token, got %d", rec.Code)
+	}
+
+	// 5. Logout
+	req = httptest.NewRequest(http.MethodPost, "/api/auth/logout", nil)
+	req.AddCookie(sessionCookie)
+	rec = httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 for logout, got %d", rec.Code)
+	}
+
+	// 6. Verify session is now invalidated
+	req = httptest.NewRequest(http.MethodGet, "/api/auth/me", nil)
+	req.AddCookie(sessionCookie)
+	rec = httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 after logout, got %d", rec.Code)
+	}
+}
+
+func TestLoginRateLimiting(t *testing.T) {
+	srv, st := setupTestServer(t, "")
+	router := srv.Router()
+
+	hash, _ := HashPassword("correct")
+	_ = st.SetSetting(context.Background(), "password_hash", hash)
+
+	badBody, _ := json.Marshal(LoginRequest{Username: "admin", Password: "bad"})
+
+	// Attempt 5 failures
+	for i := 0; i < DefaultMaxLoginAttempts; i++ {
+		req := httptest.NewRequest(http.MethodPost, "/api/auth/login", bytes.NewBuffer(badBody))
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		if rec.Code != http.StatusUnauthorized {
+			t.Fatalf("attempt %d: expected 401, got %d", i+1, rec.Code)
+		}
+	}
+
+	// 6th attempt should be locked out (429 Too Many Requests)
+	req := httptest.NewRequest(http.MethodPost, "/api/auth/login", bytes.NewBuffer(badBody))
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	if rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("expected 429 Too Many Requests on 6th attempt, got %d: %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestRandomPathPrefix(t *testing.T) {
+	prefix := "/zb-secret99"
+	srv, st := setupTestServer(t, prefix)
+	router := srv.Router()
+
+	hash, _ := HashPassword("pass")
+	_ = st.SetSetting(context.Background(), "password_hash", hash)
+
+	// Access without prefix -> 404
+	req := httptest.NewRequest(http.MethodGet, "/api/tunnels", nil)
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 without prefix, got %d", rec.Code)
+	}
+
+	// Access with prefix -> 401 (hits protected route)
+	req = httptest.NewRequest(http.MethodGet, prefix+"/api/tunnels", nil)
+	rec = httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 with prefix, got %d", rec.Code)
+	}
+
+	// Login with prefix
+	loginBody, _ := json.Marshal(LoginRequest{Username: "admin", Password: "pass"})
+	req = httptest.NewRequest(http.MethodPost, prefix+"/api/auth/login", bytes.NewBuffer(loginBody))
+	rec = httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 with prefix login, got %d", rec.Code)
+	}
+}
+
+func TestTunnelsAndForwardsCRUD(t *testing.T) {
+	srv, st := setupTestServer(t, "")
+	router := srv.Router()
+
+	session, err := srv.sessionMgr.CreateSession("admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	authReq := func(method, path string, body any) *httptest.ResponseRecorder {
+		var buf bytes.Buffer
+		if body != nil {
+			_ = json.NewEncoder(&buf).Encode(body)
+		}
+		req := httptest.NewRequest(method, path, &buf)
+		req.Header.Set("Authorization", "Bearer "+session.Token)
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		return rec
+	}
+
+	// 1. Create Tunnel
+	tun := config.Tunnel{
+		Name:     "t-panel",
+		Role:     config.RoleIran,
+		Method:   config.MethodUDPAEAD,
+		IranAddr: "1.2.3.4",
+		Port:     55444,
+		Secret:   make([]byte, 32),
+		Subnet:   "10.88.9.0/30",
+		MTU:      1420,
+		Enabled:  true,
+	}
+	rec := authReq(http.MethodPost, "/api/tunnels", tun)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create tunnel failed: %d, %s", rec.Code, rec.Body.String())
+	}
+
+	var createdTun config.Tunnel
+	_ = json.Unmarshal(rec.Body.Bytes(), &createdTun)
+	if createdTun.ID == 0 {
+		t.Fatal("expected non-zero tunnel id")
+	}
+
+	// 2. Get Pairing Link
+	rec = authReq(http.MethodGet, fmt.Sprintf("/api/tunnels/%d/pair", createdTun.ID), nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("get pair link failed: %d", rec.Code)
+	}
+	var pairResp map[string]string
+	_ = json.Unmarshal(rec.Body.Bytes(), &pairResp)
+	if pairResp["link"] == "" {
+		t.Fatal("expected non-empty pair link")
+	}
+
+	// 3. Create Forward
+	fwd := config.Forward{
+		TunnelID:   createdTun.ID,
+		Proto:      config.ProtoTCP,
+		PublicPort: 8080,
+		DestPort:   80,
+		Mode:       config.ModePreserveIP,
+		Enabled:    true,
+	}
+	rec = authReq(http.MethodPost, "/api/forwards", fwd)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create forward failed: %d, %s", rec.Code, rec.Body.String())
+	}
+
+	// 4. Preview / Apply / Verify
+	previewReq := MutatingRequest{
+		Action: ActionCreateForward,
+		Forward: &config.Forward{
+			TunnelID:   createdTun.ID,
+			Proto:      config.ProtoTCP,
+			PublicPort: 9000,
+			DestPort:   90,
+			Mode:       config.ModeSNAT,
+			Enabled:    true,
+		},
+	}
+	rec = authReq(http.MethodPost, "/api/preview", previewReq)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("preview failed: %d, %s", rec.Code, rec.Body.String())
+	}
+	var prevResp PreviewResponse
+	_ = json.Unmarshal(rec.Body.Bytes(), &prevResp)
+	if len(prevResp.Changes) == 0 {
+		t.Fatal("expected changes in preview response")
+	}
+
+	rec = authReq(http.MethodPost, "/api/apply", previewReq)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("apply failed: %d, %s", rec.Code, rec.Body.String())
+	}
+
+	rec = authReq(http.MethodPost, "/api/verify", previewReq)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("verify failed: %d, %s", rec.Code, rec.Body.String())
+	}
+	var verResp VerifyResponse
+	_ = json.Unmarshal(rec.Body.Bytes(), &verResp)
+	if !verResp.Passed {
+		t.Fatalf("expected verify passed")
+	}
+
+	// 5. Test Settings Update
+	rec = authReq(http.MethodPut, "/api/settings", SettingUpdateRequest{Key: "theme", Value: "dark"})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("update setting failed: %d", rec.Code)
+	}
+	val, err := st.GetSetting(context.Background(), "theme")
+	if err != nil || val != "dark" {
+		t.Fatalf("expected setting theme=dark, got %s, err=%v", val, err)
+	}
+}

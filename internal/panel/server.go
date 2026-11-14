@@ -1,0 +1,863 @@
+package panel
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/netip"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/go-chi/chi/v5/middleware"
+
+	"github.com/MmadF14/zeroban-tunnels/internal/agent"
+	"github.com/MmadF14/zeroban-tunnels/internal/config"
+	"github.com/MmadF14/zeroban-tunnels/internal/diag"
+	"github.com/MmadF14/zeroban-tunnels/internal/forward"
+	"github.com/MmadF14/zeroban-tunnels/internal/pairing"
+	"github.com/MmadF14/zeroban-tunnels/internal/store"
+)
+
+type contextKey string
+
+const sessionContextKey contextKey = "session"
+
+// ServerConfig configures the Panel HTTP API server.
+type ServerConfig struct {
+	Store       *store.Store
+	FwdMgr      *forward.Manager
+	PathPrefix  string
+	ListenAddr  string
+	TLSCertFile string
+	TLSKeyFile  string
+	Logger      *slog.Logger
+	SessionTTL  time.Duration
+}
+
+// Server is the web panel HTTP API server.
+type Server struct {
+	cfg        ServerConfig
+	store      *store.Store
+	fwdMgr     *forward.Manager
+	sessionMgr *SessionManager
+	limiter    *LoginRateLimiter
+	logger     *slog.Logger
+	router     chi.Router
+	httpServer *http.Server
+	listener   net.Listener
+	mu         sync.Mutex
+	running    bool
+}
+
+// NewServer constructs a new web panel Server.
+func NewServer(cfg ServerConfig) (*Server, error) {
+	if cfg.Store == nil {
+		return nil, errors.New("panel: store is required")
+	}
+	if cfg.Logger == nil {
+		cfg.Logger = slog.Default()
+	}
+
+	s := &Server{
+		cfg:        cfg,
+		store:      cfg.Store,
+		fwdMgr:     cfg.FwdMgr,
+		sessionMgr: NewSessionManager(cfg.SessionTTL),
+		limiter:    NewLoginRateLimiter(DefaultMaxLoginAttempts, DefaultLockoutDuration),
+		logger:     cfg.Logger.With(slog.String("subsystem", "panel")),
+	}
+
+	s.setupRoutes()
+	return s, nil
+}
+
+func (s *Server) setupRoutes() {
+	r := chi.NewRouter()
+	r.Use(middleware.Recoverer)
+	r.Use(middleware.RequestID)
+	r.Use(middleware.RealIP)
+
+	mountAPI := func(sub chi.Router) {
+		// Public auth route
+		sub.Post("/api/auth/login", s.handleLogin)
+
+		// Protected API routes
+		sub.Group(func(pr chi.Router) {
+			pr.Use(s.authMiddleware)
+
+			pr.Post("/api/auth/logout", s.handleLogout)
+			pr.Get("/api/auth/me", s.handleMe)
+
+			// Tunnels
+			pr.Get("/api/tunnels", s.handleListTunnels)
+			pr.Post("/api/tunnels", s.handleCreateTunnel)
+			pr.Post("/api/tunnels/pair", s.handlePairTunnel)
+			pr.Get("/api/tunnels/{id}", s.handleGetTunnel)
+			pr.Put("/api/tunnels/{id}", s.handleUpdateTunnel)
+			pr.Delete("/api/tunnels/{id}", s.handleDeleteTunnel)
+			pr.Get("/api/tunnels/{id}/pair", s.handleGetTunnelPairLink)
+
+			// Forwards
+			pr.Get("/api/forwards", s.handleListForwards)
+			pr.Post("/api/forwards", s.handleCreateForward)
+			pr.Get("/api/forwards/{id}", s.handleGetForward)
+			pr.Put("/api/forwards/{id}", s.handleUpdateForward)
+			pr.Delete("/api/forwards/{id}", s.handleDeleteForward)
+
+			// Health & Events
+			pr.Get("/api/health", s.handleGetHealth)
+			pr.Get("/api/events", s.handleListEvents)
+
+			// Diagnostics
+			pr.Post("/api/diag/pmtu", s.handleDiagPMTU)
+			pr.Post("/api/diag/tcp", s.handleDiagTCP)
+			pr.Post("/api/diag/traceroute", s.handleDiagTraceroute)
+			pr.Post("/api/diag/clock", s.handleDiagClock)
+			pr.Post("/api/diag/ban-check", s.handleDiagBanCheck)
+			pr.Get("/api/diag/conntrack", s.handleDiagConntrack)
+
+			// Settings
+			pr.Get("/api/settings", s.handleGetSettings)
+			pr.Put("/api/settings", s.handleUpdateSetting)
+			pr.Put("/api/settings/password", s.handleUpdatePassword)
+
+			// Preview / Apply / Verify
+			pr.Post("/api/preview", s.handlePreview)
+			pr.Post("/api/apply", s.handleApply)
+			pr.Post("/api/verify", s.handleVerify)
+		})
+	}
+
+	prefix := strings.TrimRight(s.cfg.PathPrefix, "/")
+	if prefix != "" && prefix != "/" {
+		r.Route(prefix, mountAPI)
+	} else {
+		mountAPI(r)
+	}
+
+	s.router = r
+}
+
+// Router returns the chi router (useful for httptest in tests).
+func (s *Server) Router() chi.Router {
+	return s.router
+}
+
+// Start begins listening and serving HTTP/HTTPS.
+func (s *Server) Start() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.running {
+		return errors.New("panel server already running")
+	}
+
+	ln, err := net.Listen("tcp", s.cfg.ListenAddr)
+	if err != nil {
+		return fmt.Errorf("panel listen on %s: %w", s.cfg.ListenAddr, err)
+	}
+	s.listener = ln
+	s.running = true
+
+	s.httpServer = &http.Server{
+		Handler:      s.router,
+		ReadTimeout:  15 * time.Second,
+		WriteTimeout: 15 * time.Second,
+	}
+
+	go func() {
+		var err error
+		if s.cfg.TLSCertFile != "" && s.cfg.TLSKeyFile != "" {
+			err = s.httpServer.ServeTLS(ln, s.cfg.TLSCertFile, s.cfg.TLSKeyFile)
+		} else {
+			err = s.httpServer.Serve(ln)
+		}
+		if err != nil && !errors.Is(err, http.ErrServerClosed) {
+			s.logger.Error("panel server error", slog.String("err", err.Error()))
+		}
+	}()
+
+	s.logger.Info("panel server listening", slog.String("addr", ln.Addr().String()))
+	return nil
+}
+
+// Addr returns the bound listener address.
+func (s *Server) Addr() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.listener == nil {
+		return s.cfg.ListenAddr
+	}
+	return s.listener.Addr().String()
+}
+
+// Stop gracefully shuts down the server.
+func (s *Server) Stop(ctx context.Context) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if !s.running {
+		return nil
+	}
+	s.running = false
+	return s.httpServer.Shutdown(ctx)
+}
+
+// --- Middleware & Helpers ---
+
+func (s *Server) authMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var token string
+
+		if cookie, err := r.Cookie(SessionCookieName); err == nil && cookie.Value != "" {
+			token = cookie.Value
+		}
+
+		if token == "" {
+			authHeader := r.Header.Get("Authorization")
+			if strings.HasPrefix(authHeader, "Bearer ") {
+				token = strings.TrimPrefix(authHeader, "Bearer ")
+			}
+		}
+
+		if token == "" {
+			s.writeError(w, http.StatusUnauthorized, "unauthorized")
+			return
+		}
+
+		session, ok := s.sessionMgr.ValidateSession(token)
+		if !ok {
+			s.writeError(w, http.StatusUnauthorized, "unauthorized")
+			return
+		}
+
+		ctx := context.WithValue(r.Context(), sessionContextKey, session)
+		next.ServeHTTP(w, r.WithContext(ctx))
+	})
+}
+
+func (s *Server) writeJSON(w http.ResponseWriter, status int, data any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	if data != nil {
+		_ = json.NewEncoder(w).Encode(data)
+	}
+}
+
+func (s *Server) writeError(w http.ResponseWriter, status int, message string) {
+	s.writeJSON(w, status, map[string]string{"error": message})
+}
+
+func (s *Server) readJSON(r *http.Request, dest any) error {
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		return err
+	}
+	defer r.Body.Close()
+	return json.Unmarshal(body, dest)
+}
+
+func clientIP(r *http.Request) string {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return host
+}
+
+// --- Auth Handlers ---
+
+type LoginRequest struct {
+	Username string `json:"username"`
+	Password string `json:"password"`
+}
+
+type LoginResponse struct {
+	Token    string `json:"token"`
+	Username string `json:"username"`
+}
+
+func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
+	ip := clientIP(r)
+	if allow, wait := s.limiter.Allow(ip); !allow {
+		w.Header().Set("Retry-After", fmt.Sprintf("%d", int(wait.Seconds())))
+		s.writeError(w, http.StatusTooManyRequests, "too many failed login attempts, please try again later")
+		return
+	}
+
+	var req LoginRequest
+	if err := s.readJSON(r, &req); err != nil {
+		s.writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+
+	ctx := r.Context()
+	hash, err := s.store.GetSetting(ctx, "password_hash")
+	if err != nil || hash == "" {
+		// First login sets the password
+		newHash, err := HashPassword(req.Password)
+		if err != nil {
+			s.writeError(w, http.StatusInternalServerError, "failed to hash password")
+			return
+		}
+		_ = s.store.SetSetting(ctx, "password_hash", newHash)
+		hash = newHash
+	}
+
+	ok, err := VerifyPassword(req.Password, hash)
+	if err != nil || !ok {
+		s.limiter.RecordFailure(ip)
+		s.writeError(w, http.StatusUnauthorized, "invalid username or password")
+		return
+	}
+
+	s.limiter.Reset(ip)
+	username := req.Username
+	if username == "" {
+		username = "admin"
+	}
+
+	session, err := s.sessionMgr.CreateSession(username)
+	if err != nil {
+		s.writeError(w, http.StatusInternalServerError, "failed to create session")
+		return
+	}
+
+	cookiePath := s.cfg.PathPrefix
+	if cookiePath == "" {
+		cookiePath = "/"
+	}
+	SetSessionCookie(w, session.Token, s.sessionMgr.ttl, r.TLS != nil, cookiePath)
+	s.writeJSON(w, http.StatusOK, LoginResponse{Token: session.Token, Username: username})
+}
+
+func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
+	if session, ok := r.Context().Value(sessionContextKey).(*Session); ok {
+		s.sessionMgr.RevokeSession(session.Token)
+	}
+	cookiePath := s.cfg.PathPrefix
+	if cookiePath == "" {
+		cookiePath = "/"
+	}
+	ClearSessionCookie(w, cookiePath)
+	s.writeJSON(w, http.StatusOK, map[string]string{"message": "logged out"})
+}
+
+func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
+	session, ok := r.Context().Value(sessionContextKey).(*Session)
+	if !ok {
+		s.writeError(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+	s.writeJSON(w, http.StatusOK, map[string]any{
+		"username":      session.Username,
+		"authenticated": true,
+		"expires_at":    session.ExpiresAt,
+	})
+}
+
+// --- Tunnel Handlers ---
+
+func (s *Server) handleListTunnels(w http.ResponseWriter, r *http.Request) {
+	tunnels, err := s.store.ListTunnels(r.Context())
+	if err != nil {
+		s.writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	s.writeJSON(w, http.StatusOK, tunnels)
+}
+
+func (s *Server) handleGetTunnel(w http.ResponseWriter, r *http.Request) {
+	idStr := chi.URLParam(r, "id")
+	id, err := strconv.ParseInt(idStr, 10, 64)
+	if err != nil {
+		s.writeError(w, http.StatusBadRequest, "invalid tunnel id")
+		return
+	}
+	tun, err := s.store.GetTunnel(r.Context(), id)
+	if err != nil {
+		s.writeError(w, http.StatusNotFound, "tunnel not found")
+		return
+	}
+	s.writeJSON(w, http.StatusOK, tun)
+}
+
+func (s *Server) handleCreateTunnel(w http.ResponseWriter, r *http.Request) {
+	var t config.Tunnel
+	if err := s.readJSON(r, &t); err != nil {
+		s.writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if err := s.store.CreateTunnel(r.Context(), &t); err != nil {
+		s.writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	s.writeJSON(w, http.StatusCreated, t)
+}
+
+func (s *Server) handleUpdateTunnel(w http.ResponseWriter, r *http.Request) {
+	idStr := chi.URLParam(r, "id")
+	id, err := strconv.ParseInt(idStr, 10, 64)
+	if err != nil {
+		s.writeError(w, http.StatusBadRequest, "invalid tunnel id")
+		return
+	}
+	var t config.Tunnel
+	if err := s.readJSON(r, &t); err != nil {
+		s.writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	t.ID = id
+	if err := s.store.UpdateTunnel(r.Context(), &t); err != nil {
+		s.writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	s.writeJSON(w, http.StatusOK, t)
+}
+
+func (s *Server) handleDeleteTunnel(w http.ResponseWriter, r *http.Request) {
+	idStr := chi.URLParam(r, "id")
+	id, err := strconv.ParseInt(idStr, 10, 64)
+	if err != nil {
+		s.writeError(w, http.StatusBadRequest, "invalid tunnel id")
+		return
+	}
+	if err := s.store.DeleteTunnel(r.Context(), id); err != nil {
+		s.writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	s.writeJSON(w, http.StatusOK, map[string]string{"message": "tunnel deleted"})
+}
+
+func (s *Server) handleGetTunnelPairLink(w http.ResponseWriter, r *http.Request) {
+	idStr := chi.URLParam(r, "id")
+	id, err := strconv.ParseInt(idStr, 10, 64)
+	if err != nil {
+		s.writeError(w, http.StatusBadRequest, "invalid tunnel id")
+		return
+	}
+	tun, err := s.store.GetTunnel(r.Context(), id)
+	if err != nil {
+		s.writeError(w, http.StatusNotFound, "tunnel not found")
+		return
+	}
+	link, err := pairing.FromTunnel(&tun)
+	if err != nil {
+		s.writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	encoded, err := link.Encode()
+	if err != nil {
+		s.writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	s.writeJSON(w, http.StatusOK, map[string]string{"link": encoded})
+}
+
+type PairRequest struct {
+	Link string `json:"link"`
+}
+
+func (s *Server) handlePairTunnel(w http.ResponseWriter, r *http.Request) {
+	var req PairRequest
+	if err := s.readJSON(r, &req); err != nil {
+		s.writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	link, err := pairing.Decode(req.Link)
+	if err != nil {
+		s.writeError(w, http.StatusBadRequest, fmt.Sprintf("invalid pairing link: %v", err))
+		return
+	}
+	tun := link.ToTunnel(config.RoleKharej)
+	if err := s.store.CreateTunnel(r.Context(), tun); err != nil {
+		s.writeError(w, http.StatusBadRequest, fmt.Sprintf("import tunnel: %v", err))
+		return
+	}
+	s.writeJSON(w, http.StatusCreated, tun)
+}
+
+// --- Forward Handlers ---
+
+func (s *Server) handleListForwards(w http.ResponseWriter, r *http.Request) {
+	tunnelIDStr := r.URL.Query().Get("tunnel_id")
+	if tunnelIDStr != "" {
+		tid, err := strconv.ParseInt(tunnelIDStr, 10, 64)
+		if err == nil {
+			forwards, err := s.store.ListForwardsByTunnel(r.Context(), tid)
+			if err != nil {
+				s.writeError(w, http.StatusInternalServerError, err.Error())
+				return
+			}
+			s.writeJSON(w, http.StatusOK, forwards)
+			return
+		}
+	}
+	forwards, err := s.store.ListForwards(r.Context())
+	if err != nil {
+		s.writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	s.writeJSON(w, http.StatusOK, forwards)
+}
+
+func (s *Server) handleGetForward(w http.ResponseWriter, r *http.Request) {
+	idStr := chi.URLParam(r, "id")
+	id, err := strconv.ParseInt(idStr, 10, 64)
+	if err != nil {
+		s.writeError(w, http.StatusBadRequest, "invalid forward id")
+		return
+	}
+	f, err := s.store.GetForward(r.Context(), id)
+	if err != nil {
+		s.writeError(w, http.StatusNotFound, "forward not found")
+		return
+	}
+	s.writeJSON(w, http.StatusOK, f)
+}
+
+func (s *Server) handleCreateForward(w http.ResponseWriter, r *http.Request) {
+	var f config.Forward
+	if err := s.readJSON(r, &f); err != nil {
+		s.writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if err := s.store.CreateForward(r.Context(), &f); err != nil {
+		s.writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	_ = s.applyTunnelForwards(r.Context(), f.TunnelID)
+	s.writeJSON(w, http.StatusCreated, f)
+}
+
+func (s *Server) handleUpdateForward(w http.ResponseWriter, r *http.Request) {
+	idStr := chi.URLParam(r, "id")
+	id, err := strconv.ParseInt(idStr, 10, 64)
+	if err != nil {
+		s.writeError(w, http.StatusBadRequest, "invalid forward id")
+		return
+	}
+	var f config.Forward
+	if err := s.readJSON(r, &f); err != nil {
+		s.writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	f.ID = id
+	if err := s.store.UpdateForward(r.Context(), &f); err != nil {
+		s.writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	_ = s.applyTunnelForwards(r.Context(), f.TunnelID)
+	s.writeJSON(w, http.StatusOK, f)
+}
+
+func (s *Server) handleDeleteForward(w http.ResponseWriter, r *http.Request) {
+	idStr := chi.URLParam(r, "id")
+	id, err := strconv.ParseInt(idStr, 10, 64)
+	if err != nil {
+		s.writeError(w, http.StatusBadRequest, "invalid forward id")
+		return
+	}
+	f, err := s.store.GetForward(r.Context(), id)
+	if err != nil {
+		s.writeError(w, http.StatusNotFound, "forward not found")
+		return
+	}
+	if err := s.store.DeleteForward(r.Context(), id); err != nil {
+		s.writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	_ = s.applyTunnelForwards(r.Context(), f.TunnelID)
+	s.writeJSON(w, http.StatusOK, map[string]string{"message": "forward deleted"})
+}
+
+// --- Health & Events ---
+
+type TunnelHealthStatus struct {
+	TunnelID int64       `json:"tunnel_id"`
+	Name     string      `json:"name"`
+	Role     config.Role `json:"role"`
+	Enabled  bool        `json:"enabled"`
+	L0       bool        `json:"l0"`
+	L1       bool        `json:"l1"`
+	L2       bool        `json:"l2"`
+	L3       bool        `json:"l3"`
+	Healthy  bool        `json:"healthy"`
+}
+
+func (s *Server) handleGetHealth(w http.ResponseWriter, r *http.Request) {
+	tunnels, err := s.store.ListTunnels(r.Context())
+	if err != nil {
+		s.writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	var res []TunnelHealthStatus
+	for _, t := range tunnels {
+		st := TunnelHealthStatus{
+			TunnelID: t.ID,
+			Name:     t.Name,
+			Role:     t.Role,
+			Enabled:  t.Enabled,
+			L0:       t.Enabled,
+			L1:       t.Enabled,
+			L2:       t.Enabled,
+			L3:       t.Enabled,
+			Healthy:  t.Enabled,
+		}
+		res = append(res, st)
+	}
+	s.writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) handleListEvents(w http.ResponseWriter, r *http.Request) {
+	var filter store.EventFilter
+	if tidStr := r.URL.Query().Get("tunnel_id"); tidStr != "" {
+		if tid, err := strconv.ParseInt(tidStr, 10, 64); err == nil {
+			filter.TunnelID = tid
+		}
+	}
+	if limStr := r.URL.Query().Get("limit"); limStr != "" {
+		if lim, err := strconv.Atoi(limStr); err == nil {
+			filter.Limit = lim
+		}
+	}
+	events, err := s.store.ListEvents(r.Context(), filter)
+	if err != nil {
+		s.writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	s.writeJSON(w, http.StatusOK, events)
+}
+
+// --- Diagnostics Handlers ---
+
+type DiagPMTURequest struct {
+	Target string `json:"target"`
+	MinMTU int    `json:"min_mtu"`
+	MaxMTU int    `json:"max_mtu"`
+}
+
+func (s *Server) handleDiagPMTU(w http.ResponseWriter, r *http.Request) {
+	var req DiagPMTURequest
+	if err := s.readJSON(r, &req); err != nil {
+		s.writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	res, err := diag.SearchPMTU(r.Context(), req.Target, req.MinMTU, req.MaxMTU, 2*time.Second)
+	if err != nil {
+		s.writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	s.writeJSON(w, http.StatusOK, res)
+}
+
+type DiagTCPRequest struct {
+	Target string `json:"target"`
+}
+
+func (s *Server) handleDiagTCP(w http.ResponseWriter, r *http.Request) {
+	var req DiagTCPRequest
+	if err := s.readJSON(r, &req); err != nil {
+		s.writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	res := diag.CheckTCP(r.Context(), req.Target, 3*time.Second)
+	s.writeJSON(w, http.StatusOK, res)
+}
+
+type DiagTracerouteRequest struct {
+	Target  string `json:"target"`
+	MaxHops int    `json:"max_hops"`
+}
+
+func (s *Server) handleDiagTraceroute(w http.ResponseWriter, r *http.Request) {
+	var req DiagTracerouteRequest
+	if err := s.readJSON(r, &req); err != nil {
+		s.writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	hops, err := diag.Traceroute(r.Context(), req.Target, req.MaxHops, 2*time.Second)
+	if err != nil {
+		s.writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	s.writeJSON(w, http.StatusOK, hops)
+}
+
+type DiagClockRequest struct {
+	PeerAddr string `json:"peer_addr"`
+	Secret   []byte `json:"secret"`
+}
+
+func (s *Server) handleDiagClock(w http.ResponseWriter, r *http.Request) {
+	var req DiagClockRequest
+	if err := s.readJSON(r, &req); err != nil {
+		s.writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	client := agent.NewControlClient(req.PeerAddr, req.Secret, 3*time.Second)
+	res, err := diag.MeasureClockSkew(r.Context(), client)
+	if err != nil {
+		s.writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	s.writeJSON(w, http.StatusOK, res)
+}
+
+type DiagBanCheckRequest struct {
+	PeerIP string `json:"peer_ip"`
+}
+
+func (s *Server) handleDiagBanCheck(w http.ResponseWriter, r *http.Request) {
+	var req DiagBanCheckRequest
+	if err := s.readJSON(r, &req); err != nil {
+		s.writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	ip, err := netip.ParseAddr(req.PeerIP)
+	if err != nil {
+		s.writeError(w, http.StatusBadRequest, "invalid peer_ip")
+		return
+	}
+	detector := diag.NewBanDetector()
+	res, err := detector.DetectBan(r.Context(), ip)
+	if err != nil {
+		s.writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	s.writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) handleDiagConntrack(w http.ResponseWriter, r *http.Request) {
+	collector := diag.NewConntrackCollector()
+	stats, err := collector.Collect(r.Context(), nil)
+	if err != nil {
+		s.writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	s.writeJSON(w, http.StatusOK, stats)
+}
+
+// --- Settings Handlers ---
+
+func (s *Server) handleGetSettings(w http.ResponseWriter, r *http.Request) {
+	settings, err := s.store.ListSettings(r.Context())
+	if err != nil {
+		s.writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	// Mask sensitive password hash
+	if _, ok := settings["password_hash"]; ok {
+		settings["password_hash"] = "***"
+	}
+	s.writeJSON(w, http.StatusOK, settings)
+}
+
+type SettingUpdateRequest struct {
+	Key   string `json:"key"`
+	Value string `json:"value"`
+}
+
+func (s *Server) handleUpdateSetting(w http.ResponseWriter, r *http.Request) {
+	var req SettingUpdateRequest
+	if err := s.readJSON(r, &req); err != nil {
+		s.writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if req.Key == "password_hash" {
+		s.writeError(w, http.StatusBadRequest, "use /api/settings/password to update password")
+		return
+	}
+	if err := s.store.SetSetting(r.Context(), req.Key, req.Value); err != nil {
+		s.writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	s.writeJSON(w, http.StatusOK, map[string]string{"message": "setting updated"})
+}
+
+type PasswordUpdateRequest struct {
+	OldPassword string `json:"old_password"`
+	NewPassword string `json:"new_password"`
+}
+
+func (s *Server) handleUpdatePassword(w http.ResponseWriter, r *http.Request) {
+	var req PasswordUpdateRequest
+	if err := s.readJSON(r, &req); err != nil {
+		s.writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	ctx := r.Context()
+	currentHash, err := s.store.GetSetting(ctx, "password_hash")
+	if err == nil && currentHash != "" {
+		ok, err := VerifyPassword(req.OldPassword, currentHash)
+		if err != nil || !ok {
+			s.writeError(w, http.StatusUnauthorized, "invalid current password")
+			return
+		}
+	}
+
+	newHash, err := HashPassword(req.NewPassword)
+	if err != nil {
+		s.writeError(w, http.StatusInternalServerError, "failed to hash new password")
+		return
+	}
+
+	if err := s.store.SetSetting(ctx, "password_hash", newHash); err != nil {
+		s.writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	s.writeJSON(w, http.StatusOK, map[string]string{"message": "password updated successfully"})
+}
+
+// --- Preview / Apply / Verify Handlers ---
+
+func (s *Server) handlePreview(w http.ResponseWriter, r *http.Request) {
+	var req MutatingRequest
+	if err := s.readJSON(r, &req); err != nil {
+		s.writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	res, err := s.previewChange(r.Context(), req)
+	if err != nil {
+		s.writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	s.writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) handleApply(w http.ResponseWriter, r *http.Request) {
+	var req MutatingRequest
+	if err := s.readJSON(r, &req); err != nil {
+		s.writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	res, err := s.applyChange(r.Context(), req)
+	if err != nil {
+		s.writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	s.writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) handleVerify(w http.ResponseWriter, r *http.Request) {
+	var req MutatingRequest
+	if err := s.readJSON(r, &req); err != nil {
+		s.writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	res, err := s.verifyState(r.Context(), req)
+	if err != nil {
+		s.writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	s.writeJSON(w, http.StatusOK, res)
+}

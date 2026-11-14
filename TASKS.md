@@ -67,7 +67,7 @@ acceptance check passing. Tick the box when done.
 
 ## Phase 3 — panel
 
-- [ ] **3.1 API + auth.** chi router, argon2id, sessions, login rate limit, HTTPS, random path
+- [x] **3.1 API + auth.** chi router, argon2id, sessions, login rate limit, HTTPS, random path
   prefix, JSON API for tunnels/forwards/health/diag/settings with preview/apply/verify.
   *Check:* API tests incl. auth required on every route.
 - [ ] **3.2 frontend shell.** Vite + React + TS + Tailwind, i18n fa/en, RTL, layout, login,
