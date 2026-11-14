@@ -20,7 +20,9 @@ func invalid(format string, args ...any) error {
 func validPort(p int) bool { return p >= 1 && p <= 65535 }
 
 // ValidMethod reports whether m is a known carrier.
-func ValidMethod(m Method) bool { return m == MethodUDPAEAD || m == MethodTLSRev }
+func ValidMethod(m Method) bool {
+	return m == MethodUDPAEAD || m == MethodTLSRev || m == MethodWSCDN
+}
 
 // Validate checks a tunnel before it is stored.
 func (t *Tunnel) Validate() error {

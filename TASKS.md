@@ -100,7 +100,7 @@ acceptance check passing. Tick the box when done.
 
 ## Phase 6 — multi-panel feature integration (C-Tunnel, Gost-Manager, RatholeEngine)
 
-- [ ] **6.1 WebSocket + CDN carrier.** Reverse-proxy and Cloudflare CDN-friendly carrier transport
+- [x] **6.1 WebSocket + CDN carrier.** Reverse-proxy and Cloudflare CDN-friendly carrier transport
   with early TLS termination and HTTP upgrade tunneling (inspired by C-Tunnel / Gost).
 - [ ] **6.2 Anti-DPI transports (Shadowsocks / obfs4 / KCP).** Pluggable obfuscated transport carriers
   for hostile networks with active DPI probing (inspired by Gost-Tunnel-Manager).

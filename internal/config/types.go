@@ -16,6 +16,7 @@ type Method string
 const (
 	MethodUDPAEAD Method = "udp-aead"
 	MethodTLSRev  Method = "tls-rev"
+	MethodWSCDN   Method = "ws-cdn"
 )
 
 // Proto is a forwarded transport protocol.

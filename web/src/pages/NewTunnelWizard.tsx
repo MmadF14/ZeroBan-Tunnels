@@ -190,6 +190,24 @@ export const NewTunnelWizard: React.FC<NewTunnelWizardProps> = ({ onComplete, on
                   تانل معکوس با فینگرپرینت واقعی کروم (uTLS)، پاسخ فریبکارانه 404 به پروب‌های فیلترینگ.
                 </p>
               </button>
+
+              <button
+                type="button"
+                onClick={() => setMethod('ws-cdn')}
+                className={`p-5 rounded-2xl border text-right transition-all sm:col-span-2 ${
+                  method === 'ws-cdn'
+                    ? 'border-purple-500 bg-purple-500/10 shadow-lg shadow-purple-500/10'
+                    : 'border-dark-border bg-dark-surface/60 hover:border-slate-600'
+                }`}
+              >
+                <div className="flex items-center justify-between mb-2">
+                  <span className="font-bold text-slate-100">WebSocket + CDN (کلودفلر / آرون / پروکسی)</span>
+                  <Radio className="w-5 h-5 text-purple-400" />
+                </div>
+                <p className="text-xs text-slate-400 leading-relaxed">
+                  عبور ترافیک از شبکه توزیع محتوا (CDN مانند Cloudflare یا ابرآروان) و Reverse Proxy با ارتقای پروتکل به WebSocket و رمزنگاری دوجانبه AEAD.
+                </p>
+              </button>
             </div>
 
             <div className="flex justify-between pt-4">

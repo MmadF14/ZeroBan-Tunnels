@@ -12,6 +12,7 @@ import (
 	"github.com/MmadF14/zeroban-tunnels/internal/carrier"
 	"github.com/MmadF14/zeroban-tunnels/internal/carrier/tlsrev"
 	"github.com/MmadF14/zeroban-tunnels/internal/carrier/udpaead"
+	"github.com/MmadF14/zeroban-tunnels/internal/carrier/wscdn"
 	"github.com/MmadF14/zeroban-tunnels/internal/config"
 	"github.com/MmadF14/zeroban-tunnels/internal/engine"
 	"github.com/MmadF14/zeroban-tunnels/internal/store"
@@ -101,6 +102,17 @@ func runEngine(name string) error {
 			Port:       t.EffectivePort(),
 			Secret:     t.Secret,
 			SNI:        t.SNI,
+		}, logger)
+	case config.MethodWSCDN:
+		c, err = wscdn.New(wscdn.Config{
+			TunnelName: t.Name,
+			Role:       t.Role,
+			IranAddr:   t.EffectiveAddr(),
+			Port:       t.EffectivePort(),
+			Secret:     t.Secret,
+			SNI:        t.SNI,
+			Profile:    t.Profile,
+			UseTLS:     t.SNI != "",
 		}, logger)
 	default:
 		return fmt.Errorf("unsupported tunnel method: %s", t.Method)
