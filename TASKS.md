@@ -30,7 +30,7 @@ acceptance check passing. Tick the box when done.
 - [x] **1.2 TUN.** Create/configure `zb-<name>` (address, peer, MTU) via netlink; read/write
   packets.
   *Check:* netns test: two TUNs bridged by a test pipe pass ping.
-- [ ] **1.3 carrier interface + engine.** `Carrier` interface (Start, Send, Recv, State,
+- [x] **1.3 carrier interface + engine.** `Carrier` interface (Start, Send, Recv, State,
   Counters). Engine pumps TUN <-> carrier, owns counters, exits non-zero on fatal error.
   *Check:* engine test with an in-memory loopback carrier.
 - [ ] **1.4 udp-aead.** Framing profiles `plain` + `quic`, padding, keepalive, dead-peer
