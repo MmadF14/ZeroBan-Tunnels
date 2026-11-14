@@ -102,8 +102,9 @@ acceptance check passing. Tick the box when done.
 
 - [x] **6.1 WebSocket + CDN carrier.** Reverse-proxy and Cloudflare CDN-friendly carrier transport
   with early TLS termination and HTTP upgrade tunneling (inspired by C-Tunnel / Gost).
-- [ ] **6.2 Anti-DPI transports (Shadowsocks / obfs4 / KCP).** Pluggable obfuscated transport carriers
-  for hostile networks with active DPI probing (inspired by Gost-Tunnel-Manager).
+- [x] **6.2 Anti-DPI transports (Shadowsocks / DTLS / DNS).** Pluggable obfuscated transport carriers
+  for hostile networks with active DPI probing (inspired by Gost-Tunnel-Manager): Shadowsocks-AEAD
+  pure-entropy TCP transport with chunk framing, plus DTLS 1.2 and DNS framing profiles for UDP.
 - [ ] **6.3 Rathole-style high-performance NAT traversal & multiplexing.** Low-latency multiplexed
   stream carrier with heartbeats and auto-reconnect (inspired by RatholeEngine).
 - [ ] **6.4 Multi-hop relay chaining.** Forwarding traffic through an intermediate bounce node

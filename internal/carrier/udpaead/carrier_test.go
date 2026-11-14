@@ -95,6 +95,46 @@ func TestProfiles(t *testing.T) {
 			t.Error("expected error for corrupted DCID, got nil")
 		}
 	})
+
+	t.Run("dtls", func(t *testing.T) {
+		p, err := NewProfile(ProfileDTLS, testSecret)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if p.Name() != ProfileDTLS || p.HeaderSize() != 13 {
+			t.Fatalf("unexpected profile: %s, size: %d", p.Name(), p.HeaderSize())
+		}
+		hdr, err := p.BuildHeader(nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(hdr) != 13 || hdr[0] != 0x17 || hdr[1] != 0xfe || hdr[2] != 0xfd {
+			t.Fatalf("invalid dtls header: %x", hdr)
+		}
+		if err := p.ValidateHeader(hdr); err != nil {
+			t.Errorf("validate failed: %v", err)
+		}
+	})
+
+	t.Run("dns", func(t *testing.T) {
+		p, err := NewProfile(ProfileDNS, testSecret)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if p.Name() != ProfileDNS || p.HeaderSize() != 12 {
+			t.Fatalf("unexpected profile: %s, size: %d", p.Name(), p.HeaderSize())
+		}
+		hdr, err := p.BuildHeader(nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(hdr) != 12 || hdr[2] != 0x01 || hdr[3] != 0x00 {
+			t.Fatalf("invalid dns header: %x", hdr)
+		}
+		if err := p.ValidateHeader(hdr); err != nil {
+			t.Errorf("validate failed: %v", err)
+		}
+	})
 }
 
 func TestFramePackUnpack(t *testing.T) {

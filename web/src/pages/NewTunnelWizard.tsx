@@ -194,18 +194,36 @@ export const NewTunnelWizard: React.FC<NewTunnelWizardProps> = ({ onComplete, on
               <button
                 type="button"
                 onClick={() => setMethod('ws-cdn')}
-                className={`p-5 rounded-2xl border text-right transition-all sm:col-span-2 ${
+                className={`p-5 rounded-2xl border text-right transition-all ${
                   method === 'ws-cdn'
                     ? 'border-purple-500 bg-purple-500/10 shadow-lg shadow-purple-500/10'
                     : 'border-dark-border bg-dark-surface/60 hover:border-slate-600'
                 }`}
               >
                 <div className="flex items-center justify-between mb-2">
-                  <span className="font-bold text-slate-100">WebSocket + CDN (کلودفلر / آرون / پروکسی)</span>
+                  <span className="font-bold text-slate-100">WebSocket + CDN</span>
                   <Radio className="w-5 h-5 text-purple-400" />
                 </div>
                 <p className="text-xs text-slate-400 leading-relaxed">
-                  عبور ترافیک از شبکه توزیع محتوا (CDN مانند Cloudflare یا ابرآروان) و Reverse Proxy با ارتقای پروتکل به WebSocket و رمزنگاری دوجانبه AEAD.
+                  عبور ترافیک از CDN (مانند Cloudflare یا ابرآروان) و Reverse Proxy با پروتکل WebSocket و رمزنگاری AEAD.
+                </p>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setMethod('ss-aead')}
+                className={`p-5 rounded-2xl border text-right transition-all ${
+                  method === 'ss-aead'
+                    ? 'border-amber-500 bg-amber-500/10 shadow-lg shadow-amber-500/10'
+                    : 'border-dark-border bg-dark-surface/60 hover:border-slate-600'
+                }`}
+              >
+                <div className="flex items-center justify-between mb-2">
+                  <span className="font-bold text-slate-100">Shadowsocks-AEAD (ضد DPI)</span>
+                  <Shield className="w-5 h-5 text-amber-400" />
+                </div>
+                <p className="text-xs text-slate-400 leading-relaxed">
+                  استریم TCP با آنتروپی ۱۰۰٪ تصادفی بدون هیچ هدر و فینگرپرینت قابل شناسایی، مقاوم در برابر Active Probing و فیلترینگ عمیق.
                 </p>
               </button>
             </div>

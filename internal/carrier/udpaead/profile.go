@@ -14,6 +14,8 @@ import (
 const (
 	ProfilePlain = "plain"
 	ProfileQUIC  = "quic"
+	ProfileDTLS  = "dtls"
+	ProfileDNS   = "dns"
 )
 
 var (
@@ -40,6 +42,10 @@ func NewProfile(name string, secret []byte) (Profile, error) {
 			return nil, fmt.Errorf("udpaead: derive quic dcid: %w", err)
 		}
 		return &quicProfile{dcid: dcid}, nil
+	case ProfileDTLS:
+		return &dtlsProfile{}, nil
+	case ProfileDNS:
+		return &dnsProfile{}, nil
 	default:
 		return nil, fmt.Errorf("udpaead: unknown profile %q", name)
 	}
@@ -94,6 +100,69 @@ func (q *quicProfile) ValidateHeader(hdr []byte) error {
 	}
 	// Check DCID match
 	if !bytes.Equal(hdr[1:9], q.dcid[:]) {
+		return ErrInvalidHeader
+	}
+	return nil
+}
+
+// dtlsProfile mimics DTLS 1.2 record layer headers (RFC 6347).
+// Byte 0: 0x17 (Application Data)
+// Bytes 1..2: 0xfe 0xfd (DTLS 1.2)
+// Bytes 3..4: 0x00 0x01 (Epoch 1)
+// Bytes 5..10: Sequence number (6 bytes)
+// Bytes 11..12: Length (2 bytes)
+type dtlsProfile struct{}
+
+func (d *dtlsProfile) Name() string     { return ProfileDTLS }
+func (d *dtlsProfile) HeaderSize() int { return 13 }
+
+func (d *dtlsProfile) BuildHeader(dst []byte) ([]byte, error) {
+	var seqAndLen [8]byte
+	if _, err := rand.Read(seqAndLen[:]); err != nil {
+		return nil, fmt.Errorf("dtls profile rand: %w", err)
+	}
+
+	dst = append(dst, 0x17, 0xfe, 0xfd, 0x00, 0x01)
+	dst = append(dst, seqAndLen[:]...)
+	return dst, nil
+}
+
+func (d *dtlsProfile) ValidateHeader(hdr []byte) error {
+	if len(hdr) != 13 {
+		return ErrInvalidHeader
+	}
+	if hdr[0] != 0x17 || hdr[1] != 0xfe || hdr[2] != 0xfd {
+		return ErrInvalidHeader
+	}
+	return nil
+}
+
+// dnsProfile mimics a standard DNS query packet header (RFC 1035).
+// Bytes 0..1: Transaction ID (random)
+// Bytes 2..3: Flags (0x0100: standard query, recursion desired)
+// Bytes 4..5: Questions count (1)
+// Bytes 6..11: Answer, authority, additional RRs (0)
+type dnsProfile struct{}
+
+func (p *dnsProfile) Name() string     { return ProfileDNS }
+func (p *dnsProfile) HeaderSize() int { return 12 }
+
+func (p *dnsProfile) BuildHeader(dst []byte) ([]byte, error) {
+	var txID [2]byte
+	if _, err := rand.Read(txID[:]); err != nil {
+		return nil, fmt.Errorf("dns profile rand: %w", err)
+	}
+
+	dst = append(dst, txID[0], txID[1], 0x01, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00)
+	return dst, nil
+}
+
+func (p *dnsProfile) ValidateHeader(hdr []byte) error {
+	if len(hdr) != 12 {
+		return ErrInvalidHeader
+	}
+	// Check standard query flags and questions count
+	if hdr[2] != 0x01 || hdr[3] != 0x00 || hdr[4] != 0x00 || hdr[5] != 0x01 {
 		return ErrInvalidHeader
 	}
 	return nil

@@ -1,5 +1,5 @@
 export type Role = 'iran' | 'kharej';
-export type Method = 'udp-aead' | 'tls-rev' | 'ws-cdn';
+export type Method = 'udp-aead' | 'tls-rev' | 'ws-cdn' | 'ss-aead';
 export type Proto = 'tcp' | 'udp';
 export type ForwardMode = 'preserve-ip' | 'snat';
 
