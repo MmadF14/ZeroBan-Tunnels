@@ -46,6 +46,7 @@ commands:
 `
 
 var runServeFunc = runServe
+var runEngineFunc = runEngine
 
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
@@ -74,7 +75,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		if len(rest) != 1 || rest[0] == "" {
 			return usageError(stderr, "engine needs exactly one tunnel name")
 		}
-		return report(stderr, cmd, runEngine(rest[0]))
+		return report(stderr, cmd, runEngineFunc(rest[0]))
 	case "pair":
 		if len(rest) != 1 || rest[0] == "" {
 			return usageError(stderr, "pair needs exactly one zb:// link")
@@ -195,11 +196,6 @@ func runServe() error {
 	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer shutdownCancel()
 	return srv.Stop(shutdownCtx)
-}
-
-// runEngine is a stub for one tunnel's data-plane process.
-func runEngine(name string) error {
-	return fmt.Errorf("tunnel %q: %w", name, errNotImplemented)
 }
 
 // runPair decodes a zb:// link and configures the tunnel in the local store.

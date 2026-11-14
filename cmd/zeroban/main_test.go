@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -15,6 +16,10 @@ func TestRun(t *testing.T) {
 	origServe := runServeFunc
 	runServeFunc = func() error { return nil }
 	defer func() { runServeFunc = origServe }()
+
+	origEngine := runEngineFunc
+	runEngineFunc = func(name string) error { return fmt.Errorf("tunnel %q: not implemented", name) }
+	defer func() { runEngineFunc = origEngine }()
 
 	tests := []struct {
 		name       string

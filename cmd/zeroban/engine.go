@@ -1,0 +1,121 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"net/netip"
+	"os"
+	"os/signal"
+	"syscall"
+
+	"github.com/MmadF14/zeroban-tunnels/internal/carrier"
+	"github.com/MmadF14/zeroban-tunnels/internal/carrier/tlsrev"
+	"github.com/MmadF14/zeroban-tunnels/internal/carrier/udpaead"
+	"github.com/MmadF14/zeroban-tunnels/internal/config"
+	"github.com/MmadF14/zeroban-tunnels/internal/engine"
+	"github.com/MmadF14/zeroban-tunnels/internal/store"
+	"github.com/MmadF14/zeroban-tunnels/internal/tun"
+)
+
+// runEngine connects to the store, loads the tunnel config, constructs the TUN
+// device and carrier, and pumps data-plane packets until interrupted.
+func runEngine(name string) error {
+	dbPath := os.Getenv("ZEROBAN_DB")
+	if dbPath == "" {
+		dbPath = "/etc/zeroban/zeroban.db"
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	sigChan := make(chan os.Signal, 1)
+	signal.Notify(sigChan, syscall.SIGINT, syscall.SIGTERM)
+	go func() {
+		<-sigChan
+		cancel()
+	}()
+
+	st, err := store.Open(ctx, dbPath)
+	if err != nil {
+		return fmt.Errorf("open store at %s: %w", dbPath, err)
+	}
+	defer st.Close()
+
+	t, err := st.GetTunnelByName(ctx, name)
+	if err != nil {
+		return fmt.Errorf("get tunnel %s: %w", name, err)
+	}
+
+	if !t.Enabled {
+		return fmt.Errorf("tunnel %s is disabled in store", name)
+	}
+
+	prefix, err := netip.ParsePrefix(t.Subnet)
+	if err != nil {
+		return fmt.Errorf("parse subnet %s: %w", t.Subnet, err)
+	}
+
+	var side tun.Side
+	if t.Role == config.RoleIran {
+		side = tun.SideIran
+	} else {
+		side = tun.SideKharej
+	}
+
+	localIP, peerIP, err := tun.AddrsFromSubnet(prefix, side)
+	if err != nil {
+		return fmt.Errorf("derive tunnel IPs: %w", err)
+	}
+
+	tunDev, err := tun.Create(tun.Config{
+		Name:  t.Name,
+		Local: localIP,
+		Peer:  peerIP,
+		MTU:   t.MTU,
+	})
+	if err != nil {
+		return fmt.Errorf("create TUN device zb-%s: %w", t.Name, err)
+	}
+	defer tunDev.Close()
+
+	logger := slog.Default().With(slog.String("tunnel", t.Name))
+
+	var c carrier.Carrier
+	switch t.EffectiveMethod() {
+	case config.MethodUDPAEAD:
+		c, err = udpaead.New(udpaead.Config{
+			TunnelName: t.Name,
+			Role:       t.Role,
+			Profile:    t.Profile,
+			IranAddr:   t.EffectiveAddr(),
+			Port:       t.EffectivePort(),
+			Secret:     t.Secret,
+			MTU:        t.MTU,
+		}, logger)
+	case config.MethodTLSRev:
+		c, err = tlsrev.New(tlsrev.Config{
+			TunnelName: t.Name,
+			Role:       t.Role,
+			IranAddr:   t.EffectiveAddr(),
+			Port:       t.EffectivePort(),
+			Secret:     t.Secret,
+			SNI:        t.SNI,
+		}, logger)
+	default:
+		return fmt.Errorf("unsupported tunnel method: %s", t.Method)
+	}
+	if err != nil {
+		return fmt.Errorf("create carrier for %s: %w", t.Name, err)
+	}
+
+	eng, err := engine.New(engine.Config{
+		TunnelName: t.Name,
+	}, tunDev, c, logger)
+	if err != nil {
+		return fmt.Errorf("init engine %s: %w", t.Name, err)
+	}
+
+	logger.Info("starting zeroban engine", "method", t.EffectiveMethod(), "role", t.Role, "port", t.EffectivePort())
+	return eng.Run(ctx)
+}
