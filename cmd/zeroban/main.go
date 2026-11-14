@@ -3,10 +3,16 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
+
+	"github.com/MmadF14/zeroban-tunnels/internal/config"
+	"github.com/MmadF14/zeroban-tunnels/internal/pairing"
+	"github.com/MmadF14/zeroban-tunnels/internal/store"
 )
 
 // version is set at build time with -ldflags "-X main.version=...".
@@ -26,6 +32,7 @@ const usage = `usage: zeroban <command> [args]
 commands:
   serve          run the web panel and control agent
   engine <name>  run the data plane for one tunnel
+  pair <link>    pair this server with a zb:// link (kharej role)
   version        print the version
 `
 
@@ -57,6 +64,11 @@ func run(args []string, stdout, stderr io.Writer) int {
 			return usageError(stderr, "engine needs exactly one tunnel name")
 		}
 		return report(stderr, cmd, runEngine(rest[0]))
+	case "pair":
+		if len(rest) != 1 || rest[0] == "" {
+			return usageError(stderr, "pair needs exactly one zb:// link")
+		}
+		return report(stderr, cmd, runPair(rest[0], stdout))
 	case "help", "-h", "--help":
 		fmt.Fprint(stdout, usage)
 		return exitOK
@@ -84,4 +96,68 @@ func runServe() error { return errNotImplemented }
 // runEngine is a stub for one tunnel's data-plane process.
 func runEngine(name string) error {
 	return fmt.Errorf("tunnel %q: %w", name, errNotImplemented)
+}
+
+// runPair decodes a zb:// link and configures the tunnel in the local store.
+func runPair(linkStr string, stdout io.Writer) error {
+	link, err := pairing.Decode(linkStr)
+	if err != nil {
+		return fmt.Errorf("invalid pairing link: %w", err)
+	}
+
+	dbPath := os.Getenv("ZEROBAN_DB")
+	if dbPath == "" {
+		dbPath = "/etc/zeroban/zeroban.db"
+	}
+
+	if dir := filepath.Dir(dbPath); dir != "." && dir != "" {
+		_ = os.MkdirAll(dir, 0755)
+	}
+
+	ctx := context.Background()
+	st, err := store.Open(ctx, dbPath)
+	if err != nil {
+		return fmt.Errorf("open store at %s: %w", dbPath, err)
+	}
+	defer st.Close()
+
+	var tunnelID int64
+	existing, err := st.GetTunnelByName(ctx, link.Name)
+	if err == nil {
+		// Update existing tunnel
+		existing.Role = config.RoleKharej
+		existing.Method = link.Method
+		existing.IranAddr = link.IranAddr
+		existing.Port = link.Port
+		existing.Secret = link.Secret
+		existing.SNI = link.SNI
+		existing.Profile = link.Profile
+		existing.Subnet = link.Subnet
+		existing.MTU = link.MTU
+		existing.Enabled = true
+		if err := st.UpdateTunnel(ctx, &existing); err != nil {
+			return fmt.Errorf("update tunnel %s: %w", link.Name, err)
+		}
+		tunnelID = existing.ID
+	} else if errors.Is(err, store.ErrNotFound) {
+		// Create new tunnel
+		t := link.ToTunnel(config.RoleKharej)
+		if err := st.CreateTunnel(ctx, t); err != nil {
+			return fmt.Errorf("create tunnel %s: %w", link.Name, err)
+		}
+		tunnelID = t.ID
+	} else {
+		return fmt.Errorf("check tunnel %s: %w", link.Name, err)
+	}
+
+	_ = st.AddEvent(ctx, &config.Event{
+		TunnelID: tunnelID,
+		Level:    config.LevelInfo,
+		Kind:     "tunnel_paired",
+		Message:  fmt.Sprintf("Paired tunnel %s with iran server %s:%d via zb:// link", link.Name, link.IranAddr, link.Port),
+	})
+
+	fmt.Fprintf(stdout, "Successfully paired tunnel %q (method: %s, iran: %s:%d, subnet: %s)\n",
+		link.Name, link.Method, link.IranAddr, link.Port, link.Subnet)
+	return nil
 }

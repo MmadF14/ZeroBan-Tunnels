@@ -4,6 +4,9 @@ import (
 	"bytes"
 	"strings"
 	"testing"
+
+	"github.com/MmadF14/zeroban-tunnels/internal/config"
+	"github.com/MmadF14/zeroban-tunnels/internal/pairing"
 )
 
 func TestRun(t *testing.T) {
@@ -25,6 +28,10 @@ func TestRun(t *testing.T) {
 		{"engine no name", []string{"engine"}, exitUsage, "", "exactly one tunnel name"},
 		{"engine empty name", []string{"engine", ""}, exitUsage, "", "exactly one tunnel name"},
 		{"engine two names", []string{"engine", "a", "b"}, exitUsage, "", "exactly one tunnel name"},
+		{"pair no link", []string{"pair"}, exitUsage, "", "exactly one zb:// link"},
+		{"pair empty link", []string{"pair", ""}, exitUsage, "", "exactly one zb:// link"},
+		{"pair two links", []string{"pair", "l1", "l2"}, exitUsage, "", "exactly one zb:// link"},
+		{"pair invalid link", []string{"pair", "zb://bad"}, exitError, "", "invalid pairing link"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -48,3 +55,35 @@ func TestRun(t *testing.T) {
 		})
 	}
 }
+
+func TestRunPairSuccess(t *testing.T) {
+	dbPath := t.TempDir() + "/test.db"
+	t.Setenv("ZEROBAN_DB", dbPath)
+
+	secret := bytes.Repeat([]byte{0x99}, 32)
+	link := pairing.Link{
+		Version:  1,
+		Name:     "t1",
+		Method:   config.MethodUDPAEAD,
+		IranAddr: "198.51.100.1",
+		Port:     4433,
+		Secret:   secret,
+		Subnet:   "10.88.1.0/30",
+	}
+
+	linkStr, err := link.Encode()
+	if err != nil {
+		t.Fatalf("encode failed: %v", err)
+	}
+
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"pair", linkStr}, &stdout, &stderr)
+	if code != exitOK {
+		t.Fatalf("exit code = %d, want %d, stderr: %s", code, exitOK, stderr.String())
+	}
+
+	if !strings.Contains(stdout.String(), `Successfully paired tunnel "t1"`) {
+		t.Errorf("stdout = %q, want it to contain success message", stdout.String())
+	}
+}
+

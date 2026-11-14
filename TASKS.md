@@ -42,7 +42,7 @@ acceptance check passing. Tick the box when done.
   backoff, stuck-send-queue detection.
   *Check:* netns test: blackhole one stream's TCP flow (iptables DROP on its port) → stream
   detected dead within 20 s and replaced; no inner flow stays on a dead stream.
-- [ ] **1.6 pairing.** `zb://` encode/decode, validation, CLI `zeroban pair <link>`.
+- [x] **1.6 pairing.** `zb://` encode/decode, validation, CLI `zeroban pair <link>`.
   *Check:* round-trip tests; malformed links rejected with clear errors.
 - [ ] **1.7 forwards.** nftables table `zeroban`: DNAT, optional SNAT, MSS clamp, accounting
   counters. **preserve-ip** mode: connmark + fwmark policy routing on kharej so replies return
