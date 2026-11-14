@@ -10,6 +10,10 @@ import (
 )
 
 func TestRun(t *testing.T) {
+	origServe := runServeFunc
+	runServeFunc = func() error { return nil }
+	defer func() { runServeFunc = origServe }()
+
 	tests := []struct {
 		name       string
 		args       []string
@@ -22,7 +26,7 @@ func TestRun(t *testing.T) {
 		{"version extra arg", []string{"version", "x"}, exitUsage, "", "takes no arguments"},
 		{"help", []string{"help"}, exitOK, "usage: zeroban", ""},
 		{"unknown", []string{"bogus"}, exitUsage, "", `unknown command "bogus"`},
-		{"serve stub", []string{"serve"}, exitError, "", "not implemented"},
+		{"serve success", []string{"serve"}, exitOK, "", ""},
 		{"serve extra arg", []string{"serve", "x"}, exitUsage, "", "takes no arguments"},
 		{"engine stub", []string{"engine", "t1"}, exitError, "", `tunnel "t1": not implemented`},
 		{"engine no name", []string{"engine"}, exitUsage, "", "exactly one tunnel name"},

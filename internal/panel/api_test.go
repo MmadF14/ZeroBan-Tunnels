@@ -379,3 +379,19 @@ func TestTunnelsAndForwardsCRUD(t *testing.T) {
 		t.Fatalf("expected setting theme=dark, got %s, err=%v", val, err)
 	}
 }
+
+func TestServeStaticFiles(t *testing.T) {
+	srv, _ := setupTestServer(t, "")
+	router := srv.Router()
+
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 for index.html, got %d", rec.Code)
+	}
+	if !bytes.Contains(rec.Body.Bytes(), []byte("ZeroBan")) && !bytes.Contains(rec.Body.Bytes(), []byte("root")) {
+		t.Errorf("expected HTML body to contain ZeroBan or root, got: %s", rec.Body.String())
+	}
+}

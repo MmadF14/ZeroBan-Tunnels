@@ -8,10 +8,16 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"path/filepath"
+	"syscall"
+	"time"
 
+	"github.com/MmadF14/zeroban-tunnels/internal/agent"
 	"github.com/MmadF14/zeroban-tunnels/internal/config"
+	"github.com/MmadF14/zeroban-tunnels/internal/forward"
 	"github.com/MmadF14/zeroban-tunnels/internal/pairing"
+	"github.com/MmadF14/zeroban-tunnels/internal/panel"
 	"github.com/MmadF14/zeroban-tunnels/internal/store"
 )
 
@@ -36,6 +42,8 @@ commands:
   version        print the version
 `
 
+var runServeFunc = runServe
+
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
 }
@@ -58,7 +66,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		if len(rest) != 0 {
 			return usageError(stderr, "serve takes no arguments")
 		}
-		return report(stderr, cmd, runServe())
+		return report(stderr, cmd, runServeFunc())
 	case "engine":
 		if len(rest) != 1 || rest[0] == "" {
 			return usageError(stderr, "engine needs exactly one tunnel name")
@@ -90,8 +98,83 @@ func report(stderr io.Writer, cmd string, err error) int {
 	return exitError
 }
 
-// runServe is a stub for the panel + agent process.
-func runServe() error { return errNotImplemented }
+// runServe runs the web panel, REST API and control agent.
+func runServe() error {
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer cancel()
+
+	dbPath := os.Getenv("ZEROBAN_DB")
+	if dbPath == "" {
+		dbPath = "/etc/zeroban/zeroban.db"
+	}
+	if dir := filepath.Dir(dbPath); dir != "." && dir != "" {
+		_ = os.MkdirAll(dir, 0755)
+	}
+
+	st, err := store.Open(ctx, dbPath)
+	if err != nil {
+		return fmt.Errorf("open store at %s: %w", dbPath, err)
+	}
+	defer st.Close()
+
+	portStr, _ := st.GetSetting(ctx, "panel_port")
+	if portStr == "" {
+		portStr = "8443"
+	}
+	listenAddr := os.Getenv("ZEROBAN_LISTEN")
+	if listenAddr == "" {
+		listenAddr = ":" + portStr
+	}
+
+	prefix, _ := st.GetSetting(ctx, "path_prefix")
+	if envPrefix := os.Getenv("ZEROBAN_PREFIX"); envPrefix != "" {
+		prefix = envPrefix
+	}
+
+	certFile, _ := st.GetSetting(ctx, "tls_cert")
+	if certFile == "" {
+		certFile = "/etc/zeroban/panel.crt"
+	}
+	keyFile, _ := st.GetSetting(ctx, "tls_key")
+	if keyFile == "" {
+		keyFile = "/etc/zeroban/panel.key"
+	}
+
+	if _, err := os.Stat(certFile); err != nil {
+		certFile = ""
+	}
+	if _, err := os.Stat(keyFile); err != nil {
+		keyFile = ""
+	}
+
+	fwdMgr := forward.New()
+
+	reconciler := agent.NewReconciler(st, fwdMgr, nil, nil, agent.Config{}, nil)
+	go func() {
+		_ = reconciler.Run(ctx)
+	}()
+
+	srv, err := panel.NewServer(panel.ServerConfig{
+		Store:       st,
+		FwdMgr:      fwdMgr,
+		PathPrefix:  prefix,
+		ListenAddr:  listenAddr,
+		TLSCertFile: certFile,
+		TLSKeyFile:  keyFile,
+	})
+	if err != nil {
+		return fmt.Errorf("init panel server: %w", err)
+	}
+
+	if err := srv.Start(); err != nil {
+		return fmt.Errorf("start panel server: %w", err)
+	}
+
+	<-ctx.Done()
+	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer shutdownCancel()
+	return srv.Stop(shutdownCtx)
+}
 
 // runEngine is a stub for one tunnel's data-plane process.
 func runEngine(name string) error {

@@ -70,11 +70,11 @@ acceptance check passing. Tick the box when done.
 - [x] **3.1 API + auth.** chi router, argon2id, sessions, login rate limit, HTTPS, random path
   prefix, JSON API for tunnels/forwards/health/diag/settings with preview/apply/verify.
   *Check:* API tests incl. auth required on every route.
-- [ ] **3.2 frontend shell.** Vite + React + TS + Tailwind, i18n fa/en, RTL, layout, login,
+- [x] **3.2 frontend shell.** Vite + React + TS + Tailwind, i18n fa/en, RTL, layout, login,
   embed into binary.
-- [ ] **3.3 dashboard + tunnel detail.**
-- [ ] **3.4 new-tunnel wizard + pair page.**
-- [ ] **3.5 forwards + diagnostics + settings pages.**
+- [x] **3.3 dashboard + tunnel detail.**
+- [x] **3.4 new-tunnel wizard + pair page.**
+- [x] **3.5 forwards + diagnostics + settings pages.**
   *Check (3.2–3.5):* `make lint`, Vitest component tests, manual run against netns setup.
 
 ## Phase 4 — resilience

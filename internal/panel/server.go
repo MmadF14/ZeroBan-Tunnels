@@ -85,6 +85,8 @@ func (s *Server) setupRoutes() {
 	r.Use(middleware.RequestID)
 	r.Use(middleware.RealIP)
 
+	static := StaticHandler()
+
 	mountAPI := func(sub chi.Router) {
 		// Public auth route
 		sub.Post("/api/auth/login", s.handleLogin)
@@ -134,6 +136,9 @@ func (s *Server) setupRoutes() {
 			pr.Post("/api/apply", s.handleApply)
 			pr.Post("/api/verify", s.handleVerify)
 		})
+
+		// Serve embedded UI assets and SPA routes
+		sub.Get("/*", static.ServeHTTP)
 	}
 
 	prefix := strings.TrimRight(s.cfg.PathPrefix, "/")

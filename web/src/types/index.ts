@@ -1,0 +1,109 @@
+export type Role = 'iran' | 'kharej';
+export type Method = 'udp-aead' | 'tls-rev';
+export type Proto = 'tcp' | 'udp';
+export type ForwardMode = 'preserve-ip' | 'snat';
+
+export interface Tunnel {
+  id: number;
+  name: string;
+  role: Role;
+  method: Method;
+  iran_addr: string;
+  port: number;
+  secret: string;
+  sni?: string;
+  profile?: string;
+  subnet: string;
+  mtu: number;
+  enabled: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Forward {
+  id: number;
+  tunnel_id: number;
+  proto: Proto;
+  public_port: number;
+  dest_port: number;
+  mode: ForwardMode;
+  enabled: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface TunnelHealth {
+  tunnel_id: number;
+  name: string;
+  role: Role;
+  enabled: boolean;
+  l0: boolean; // process
+  l1: boolean; // carrier
+  l2: boolean; // tunnel IP + agent port
+  l3: boolean; // forwarded service
+  healthy: boolean;
+}
+
+export interface SystemEvent {
+  id: number;
+  tunnel_id?: number;
+  at: string;
+  level: 'info' | 'warn' | 'error';
+  kind: string;
+  message: string;
+}
+
+export interface PreviewResponse {
+  action: string;
+  description: string;
+  changes: string[];
+}
+
+export interface ApplyResponse {
+  success: boolean;
+  message: string;
+}
+
+export interface VerifyResponse {
+  passed: boolean;
+  drift: boolean;
+  details: string[];
+}
+
+export interface PMTUResult {
+  target: string;
+  mtu: number;
+}
+
+export interface TCPResult {
+  target: string;
+  success: boolean;
+  latency: number;
+  error?: string;
+}
+
+export interface TracerouteHop {
+  ttl: number;
+  host: string;
+  latency: number;
+  reached: boolean;
+}
+
+export interface ClockSkewResult {
+  skew: number; // nanoseconds
+  local_time: string;
+  peer_time: string;
+}
+
+export interface BanReport {
+  banned: boolean;
+  reason?: string;
+  matched_rules?: string[];
+}
+
+export interface ConntrackStats {
+  count: number;
+  max: number;
+  usage_percent: number;
+  per_forward?: Record<number, number>;
+}

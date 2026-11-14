@@ -1,0 +1,204 @@
+import { Tunnel, Forward, TunnelHealth, SystemEvent, PreviewResponse, ApplyResponse, VerifyResponse, PMTUResult, TCPResult, TracerouteHop, ClockSkewResult, BanReport, ConntrackStats } from '../types';
+
+class ApiClient {
+  private baseUrl = '';
+
+  setBaseUrl(url: string) {
+    this.baseUrl = url.replace(/\/$/, '');
+  }
+
+  private async request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
+    const url = `${this.baseUrl}${endpoint}`;
+    const headers = new Headers(options.headers || {});
+    if (!headers.has('Content-Type') && options.body) {
+      headers.set('Content-Type', 'application/json');
+    }
+
+    const token = localStorage.getItem('zb_token');
+    if (token && !headers.has('Authorization')) {
+      headers.set('Authorization', `Bearer ${token}`);
+    }
+
+    const res = await fetch(url, {
+      ...options,
+      headers,
+      credentials: 'same-origin',
+    });
+
+    if (res.status === 401) {
+      localStorage.removeItem('zb_token');
+      window.dispatchEvent(new Event('zb_unauthorized'));
+      throw new Error('Unauthorized');
+    }
+
+    if (!res.ok) {
+      let errMsg = `Request failed: ${res.statusText}`;
+      try {
+        const data = await res.json();
+        if (data.error) errMsg = data.error;
+      } catch {
+        // ignore json parse error
+      }
+      throw new Error(errMsg);
+    }
+
+    return res.json();
+  }
+
+  // Auth
+  async login(password: string, username = 'admin') {
+    const data = await this.request<{ token: string; username: string }>('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ username, password }),
+    });
+    if (data.token) {
+      localStorage.setItem('zb_token', data.token);
+    }
+    return data;
+  }
+
+  async logout() {
+    try {
+      await this.request('/api/auth/logout', { method: 'POST' });
+    } finally {
+      localStorage.removeItem('zb_token');
+    }
+  }
+
+  async me() {
+    return this.request<{ username: string; authenticated: boolean }>('/api/auth/me');
+  }
+
+  // Tunnels
+  async listTunnels(): Promise<Tunnel[]> {
+    return this.request<Tunnel[]>('/api/tunnels');
+  }
+
+  async getTunnel(id: number): Promise<Tunnel> {
+    return this.request<Tunnel>(`/api/tunnels/${id}`);
+  }
+
+  async createTunnel(tunnel: Partial<Tunnel>): Promise<Tunnel> {
+    return this.request<Tunnel>('/api/tunnels', {
+      method: 'POST',
+      body: JSON.stringify(tunnel),
+    });
+  }
+
+  async updateTunnel(id: number, tunnel: Partial<Tunnel>): Promise<Tunnel> {
+    return this.request<Tunnel>(`/api/tunnels/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(tunnel),
+    });
+  }
+
+  async deleteTunnel(id: number) {
+    return this.request(`/api/tunnels/${id}`, { method: 'DELETE' });
+  }
+
+  async getPairLink(id: number): Promise<{ link: string }> {
+    return this.request<{ link: string }>(`/api/tunnels/${id}/pair`);
+  }
+
+  async pairTunnel(link: string): Promise<Tunnel> {
+    return this.request<Tunnel>('/api/tunnels/pair', {
+      method: 'POST',
+      body: JSON.stringify({ link }),
+    });
+  }
+
+  // Forwards
+  async listForwards(tunnelId?: number): Promise<Forward[]> {
+    const q = tunnelId ? `?tunnel_id=${tunnelId}` : '';
+    return this.request<Forward[]>(`/api/forwards${q}`);
+  }
+
+  async createForward(forward: Partial<Forward>): Promise<Forward> {
+    return this.request<Forward>('/api/forwards', {
+      method: 'POST',
+      body: JSON.stringify(forward),
+    });
+  }
+
+  async deleteForward(id: number) {
+    return this.request(`/api/forwards/${id}`, { method: 'DELETE' });
+  }
+
+  // Health & Events
+  async getHealth(): Promise<TunnelHealth[]> {
+    return this.request<TunnelHealth[]>('/api/health');
+  }
+
+  async listEvents(limit = 100): Promise<SystemEvent[]> {
+    return this.request<SystemEvent[]>(`/api/events?limit=${limit}`);
+  }
+
+  // Diagnostics
+  async checkPMTU(target: string, min = 1200, max = 1500): Promise<PMTUResult> {
+    return this.request<PMTUResult>('/api/diag/pmtu', {
+      method: 'POST',
+      body: JSON.stringify({ target, min_mtu: min, max_mtu: max }),
+    });
+  }
+
+  async checkTCP(target: string): Promise<TCPResult> {
+    return this.request<TCPResult>('/api/diag/tcp', {
+      method: 'POST',
+      body: JSON.stringify({ target }),
+    });
+  }
+
+  async runTraceroute(target: string, maxHops = 15): Promise<TracerouteHop[]> {
+    return this.request<TracerouteHop[]>('/api/diag/traceroute', {
+      method: 'POST',
+      body: JSON.stringify({ target, max_hops: maxHops }),
+    });
+  }
+
+  async checkBan(peerIP: string): Promise<BanReport> {
+    return this.request<BanReport>('/api/diag/ban-check', {
+      method: 'POST',
+      body: JSON.stringify({ peer_ip: peerIP }),
+    });
+  }
+
+  async getConntrack(): Promise<ConntrackStats> {
+    return this.request<ConntrackStats>('/api/diag/conntrack');
+  }
+
+  // Settings
+  async getSettings(): Promise<Record<string, string>> {
+    return this.request<Record<string, string>>('/api/settings');
+  }
+
+  async updatePassword(oldPassword: string, newPassword: string) {
+    return this.request('/api/settings/password', {
+      method: 'PUT',
+      body: JSON.stringify({ old_password: oldPassword, new_password: newPassword }),
+    });
+  }
+
+  // Preview / Apply / Verify
+  async preview(action: string, data: any): Promise<PreviewResponse> {
+    return this.request<PreviewResponse>('/api/preview', {
+      method: 'POST',
+      body: JSON.stringify({ action, ...data }),
+    });
+  }
+
+  async apply(action: string, data: any): Promise<ApplyResponse> {
+    return this.request<ApplyResponse>('/api/apply', {
+      method: 'POST',
+      body: JSON.stringify({ action, ...data }),
+    });
+  }
+
+  async verify(action: string, data: any): Promise<VerifyResponse> {
+    return this.request<VerifyResponse>('/api/verify', {
+      method: 'POST',
+      body: JSON.stringify({ action, ...data }),
+    });
+  }
+}
+
+export const api = new ApiClient();
