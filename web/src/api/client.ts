@@ -1,4 +1,4 @@
-import { Tunnel, Forward, TunnelHealth, SystemEvent, PreviewResponse, ApplyResponse, VerifyResponse, PMTUResult, TCPResult, TracerouteHop, ClockSkewResult, BanReport, ConntrackStats } from '../types';
+import { Tunnel, Forward, TunnelHealth, SystemEvent, PreviewResponse, ApplyResponse, VerifyResponse, PMTUResult, TCPResult, TracerouteHop, ClockSkewResult, BanReport, ConntrackStats, SoakResult, StartSoakRequest, Method } from '../types';
 
 class ApiClient {
   private baseUrl = '';
@@ -164,6 +164,31 @@ class ApiClient {
 
   async getConntrack(): Promise<ConntrackStats> {
     return this.request<ConntrackStats>('/api/diag/conntrack');
+  }
+
+  // Soak Testing
+  async listSoak(method?: Method): Promise<SoakResult[]> {
+    const q = method ? `?method=${method}` : '';
+    return this.request<SoakResult[]>(`/api/diag/soak${q}`);
+  }
+
+  async startSoak(req: StartSoakRequest): Promise<SoakResult> {
+    return this.request<SoakResult>('/api/diag/soak/start', {
+      method: 'POST',
+      body: JSON.stringify(req),
+    });
+  }
+
+  async stopSoak(id: number): Promise<{ status: string }> {
+    return this.request<{ status: string }>(`/api/diag/soak/${id}/stop`, {
+      method: 'POST',
+    });
+  }
+
+  async deleteSoak(id: number): Promise<{ status: string }> {
+    return this.request<{ status: string }>(`/api/diag/soak/${id}`, {
+      method: 'DELETE',
+    });
   }
 
   // Settings

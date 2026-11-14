@@ -90,6 +90,10 @@ func TestAuthRequiredOnEveryRoute(t *testing.T) {
 		{http.MethodPost, "/api/diag/clock"},
 		{http.MethodPost, "/api/diag/ban-check"},
 		{http.MethodGet, "/api/diag/conntrack"},
+		{http.MethodGet, "/api/diag/soak"},
+		{http.MethodPost, "/api/diag/soak/start"},
+		{http.MethodPost, "/api/diag/soak/1/stop"},
+		{http.MethodDelete, "/api/diag/soak/1"},
 		{http.MethodGet, "/api/settings"},
 		{http.MethodPut, "/api/settings"},
 		{http.MethodPut, "/api/settings/password"},
@@ -393,5 +397,92 @@ func TestServeStaticFiles(t *testing.T) {
 	}
 	if !bytes.Contains(rec.Body.Bytes(), []byte("ZeroBan")) && !bytes.Contains(rec.Body.Bytes(), []byte("root")) {
 		t.Errorf("expected HTML body to contain ZeroBan or root, got: %s", rec.Body.String())
+	}
+}
+
+func TestSoakAPI(t *testing.T) {
+	srv, _ := setupTestServer(t, "")
+	router := srv.Router()
+
+	session, err := srv.sessionMgr.CreateSession("admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	authReq := func(method, path string, body any) *httptest.ResponseRecorder {
+		var buf bytes.Buffer
+		if body != nil {
+			_ = json.NewEncoder(&buf).Encode(body)
+		}
+		req := httptest.NewRequest(method, path, &buf)
+		req.Header.Set("Authorization", "Bearer "+session.Token)
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		return rec
+	}
+
+	// 1. List initially empty
+	rec := authReq(http.MethodGet, "/api/diag/soak", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("list soak failed: %d", rec.Code)
+	}
+	var items []SoakResultItem
+	_ = json.Unmarshal(rec.Body.Bytes(), &items)
+	if len(items) != 0 {
+		t.Fatalf("expected 0 items, got %d", len(items))
+	}
+
+	// 2. Start soak test
+	startReq := StartSoakRequest{
+		Method:           config.MethodTLSRev,
+		TargetHost:       "127.0.0.1",
+		Port:             9443,
+		DurationSec:      10,
+		ProbeIntervalSec: 1,
+		Notes:            "candidate probe test",
+	}
+	rec = authReq(http.MethodPost, "/api/diag/soak/start", startReq)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("start soak failed: %d, %s", rec.Code, rec.Body.String())
+	}
+	var created config.SoakResult
+	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
+		t.Fatalf("unmarshal created: %v", err)
+	}
+	if created.ID == 0 || created.Method != config.MethodTLSRev {
+		t.Fatalf("unexpected created result: %+v", created)
+	}
+
+	// 3. List should show active test
+	rec = authReq(http.MethodGet, "/api/diag/soak", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("list soak failed: %d", rec.Code)
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &items)
+	if len(items) != 1 {
+		t.Fatalf("expected 1 item, got %d", len(items))
+	}
+
+	// 4. Stop soak test
+	rec = authReq(http.MethodPost, fmt.Sprintf("/api/diag/soak/%d/stop", created.ID), nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("stop soak failed: %d", rec.Code)
+	}
+
+	// 5. Delete soak result
+	rec = authReq(http.MethodDelete, fmt.Sprintf("/api/diag/soak/%d", created.ID), nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("delete soak failed: %d", rec.Code)
+	}
+
+	// 6. List should be empty again
+	rec = authReq(http.MethodGet, "/api/diag/soak", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("list soak failed: %d", rec.Code)
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &items)
+	if len(items) != 0 {
+		t.Fatalf("expected 0 items after delete, got %d", len(items))
 	}
 }

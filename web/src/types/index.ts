@@ -107,3 +107,23 @@ export interface ConntrackStats {
   usage_percent: number;
   per_forward?: Record<number, number>;
 }
+
+export interface SoakResult {
+  id: number;
+  method: Method;
+  port: number;
+  started_at: string;
+  ended_at?: string;
+  death_reason?: string;
+  notes?: string;
+  is_active?: boolean;
+}
+
+export interface StartSoakRequest {
+  method: Method;
+  target_host: string;
+  port: number;
+  duration_sec: number;
+  probe_interval_sec?: number;
+  notes?: string;
+}

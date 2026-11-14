@@ -34,6 +34,7 @@ const sessionContextKey contextKey = "session"
 type ServerConfig struct {
 	Store       *store.Store
 	FwdMgr      *forward.Manager
+	SoakRunner  *diag.SoakRunner
 	PathPrefix  string
 	ListenAddr  string
 	TLSCertFile string
@@ -47,6 +48,7 @@ type Server struct {
 	cfg        ServerConfig
 	store      *store.Store
 	fwdMgr     *forward.Manager
+	soakRunner *diag.SoakRunner
 	sessionMgr *SessionManager
 	limiter    *LoginRateLimiter
 	logger     *slog.Logger
@@ -66,10 +68,16 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		cfg.Logger = slog.Default()
 	}
 
+	soakRunner := cfg.SoakRunner
+	if soakRunner == nil {
+		soakRunner = diag.NewSoakRunner(cfg.Store, cfg.Logger)
+	}
+
 	s := &Server{
 		cfg:        cfg,
 		store:      cfg.Store,
 		fwdMgr:     cfg.FwdMgr,
+		soakRunner: soakRunner,
 		sessionMgr: NewSessionManager(cfg.SessionTTL),
 		limiter:    NewLoginRateLimiter(DefaultMaxLoginAttempts, DefaultLockoutDuration),
 		logger:     cfg.Logger.With(slog.String("subsystem", "panel")),
@@ -125,6 +133,10 @@ func (s *Server) setupRoutes() {
 			pr.Post("/api/diag/clock", s.handleDiagClock)
 			pr.Post("/api/diag/ban-check", s.handleDiagBanCheck)
 			pr.Get("/api/diag/conntrack", s.handleDiagConntrack)
+			pr.Get("/api/diag/soak", s.handleListSoak)
+			pr.Post("/api/diag/soak/start", s.handleStartSoak)
+			pr.Post("/api/diag/soak/{id}/stop", s.handleStopSoak)
+			pr.Delete("/api/diag/soak/{id}", s.handleDeleteSoak)
 
 			// Settings
 			pr.Get("/api/settings", s.handleGetSettings)
@@ -749,6 +761,93 @@ func (s *Server) handleDiagConntrack(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.writeJSON(w, http.StatusOK, stats)
+}
+
+// SoakResultItem wraps a SoakResult with active runtime status.
+type SoakResultItem struct {
+	config.SoakResult
+	IsActive bool `json:"is_active"`
+}
+
+// StartSoakRequest is the payload for starting a candidate transport soak test.
+type StartSoakRequest struct {
+	Method           config.Method `json:"method"`
+	TargetHost       string        `json:"target_host"`
+	Port             int           `json:"port"`
+	DurationSec      int           `json:"duration_sec"`
+	ProbeIntervalSec int           `json:"probe_interval_sec"`
+	Notes            string        `json:"notes"`
+}
+
+func (s *Server) handleListSoak(w http.ResponseWriter, r *http.Request) {
+	method := config.Method(r.URL.Query().Get("method"))
+	results, err := s.store.ListSoakResults(r.Context(), method)
+	if err != nil {
+		s.writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	out := make([]SoakResultItem, len(results))
+	for i, res := range results {
+		active := res.EndedAt.IsZero() && s.soakRunner != nil && s.soakRunner.IsActive(res.ID)
+		out[i] = SoakResultItem{
+			SoakResult: res,
+			IsActive:   active,
+		}
+	}
+	s.writeJSON(w, http.StatusOK, out)
+}
+
+func (s *Server) handleStartSoak(w http.ResponseWriter, r *http.Request) {
+	var req StartSoakRequest
+	if err := s.readJSON(r, &req); err != nil {
+		s.writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	dur := time.Duration(req.DurationSec) * time.Second
+	interval := time.Duration(req.ProbeIntervalSec) * time.Second
+
+	res, err := s.soakRunner.Start(r.Context(), diag.SoakConfig{
+		Method:        req.Method,
+		TargetHost:    req.TargetHost,
+		Port:          req.Port,
+		Duration:      dur,
+		ProbeInterval: interval,
+		Notes:         req.Notes,
+	})
+	if err != nil {
+		s.writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	s.writeJSON(w, http.StatusCreated, res)
+}
+
+func (s *Server) handleStopSoak(w http.ResponseWriter, r *http.Request) {
+	idStr := chi.URLParam(r, "id")
+	id, err := strconv.ParseInt(idStr, 10, 64)
+	if err != nil {
+		s.writeError(w, http.StatusBadRequest, "invalid soak id")
+		return
+	}
+	if err := s.soakRunner.Stop(r.Context(), id); err != nil {
+		s.writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	s.writeJSON(w, http.StatusOK, map[string]string{"status": "stopped"})
+}
+
+func (s *Server) handleDeleteSoak(w http.ResponseWriter, r *http.Request) {
+	idStr := chi.URLParam(r, "id")
+	id, err := strconv.ParseInt(idStr, 10, 64)
+	if err != nil {
+		s.writeError(w, http.StatusBadRequest, "invalid soak id")
+		return
+	}
+	_ = s.soakRunner.Stop(r.Context(), id)
+	if err := s.store.DeleteSoakResult(r.Context(), id); err != nil {
+		s.writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	s.writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
 }
 
 // --- Settings Handlers ---

@@ -1,12 +1,12 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useLanguage } from '../context/LanguageContext';
 import { api } from '../api/client';
-import { Activity, ShieldAlert, Network, ArrowRight, Gauge, CheckCircle2, XCircle } from 'lucide-react';
-import { PMTUResult, TCPResult, TracerouteHop, BanReport, ConntrackStats } from '../types';
+import { Activity, ShieldAlert, Network, ArrowRight, Gauge, CheckCircle2, XCircle, Play, Square, Trash2, RefreshCw, Clock } from 'lucide-react';
+import { PMTUResult, TCPResult, TracerouteHop, BanReport, ConntrackStats, SoakResult, Method } from '../types';
 
 export const DiagnosticsPage: React.FC = () => {
   const { t } = useLanguage();
-  const [activeTab, setActiveTab] = useState<'pmtu' | 'tcp' | 'traceroute' | 'ban' | 'conntrack'>('pmtu');
+  const [activeTab, setActiveTab] = useState<'pmtu' | 'tcp' | 'traceroute' | 'ban' | 'conntrack' | 'soak'>('pmtu');
 
   // Diagnostic states
   const [target, setTarget] = useState('1.1.1.1');
@@ -19,6 +19,16 @@ export const DiagnosticsPage: React.FC = () => {
   const [traceHops, setTraceHops] = useState<TracerouteHop[]>([]);
   const [banReport, setBanReport] = useState<BanReport | null>(null);
   const [conntrack, setConntrack] = useState<ConntrackStats | null>(null);
+
+  // Soak states
+  const [soakResults, setSoakResults] = useState<SoakResult[]>([]);
+  const [soakMethod, setSoakMethod] = useState<Method>('tls-rev');
+  const [soakTarget, setSoakTarget] = useState('127.0.0.1');
+  const [soakPort, setSoakPort] = useState(8443);
+  const [soakDuration, setSoakDuration] = useState(3600);
+  const [soakInterval, setSoakInterval] = useState(5);
+  const [soakNotes, setSoakNotes] = useState('');
+  const [soakStarting, setSoakStarting] = useState(false);
 
   const runPMTU = async () => {
     setLoading(true);
@@ -84,6 +94,63 @@ export const DiagnosticsPage: React.FC = () => {
     }
   };
 
+  const loadSoakResults = async () => {
+    try {
+      const res = await api.listSoak();
+      setSoakResults(res);
+    } catch (err: any) {
+      console.error('Failed to load soak results', err);
+    }
+  };
+
+  useEffect(() => {
+    if (activeTab === 'soak') {
+      loadSoakResults();
+      const interval = setInterval(loadSoakResults, 3000);
+      return () => clearInterval(interval);
+    }
+  }, [activeTab]);
+
+  const handleStartSoak = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSoakStarting(true);
+    try {
+      await api.startSoak({
+        method: soakMethod,
+        target_host: soakTarget,
+        port: Number(soakPort),
+        duration_sec: Number(soakDuration),
+        probe_interval_sec: Number(soakInterval),
+        notes: soakNotes,
+      });
+      setSoakNotes('');
+      await loadSoakResults();
+    } catch (err: any) {
+      alert(err.message);
+    } finally {
+      setSoakStarting(false);
+    }
+  };
+
+  const handleStopSoak = async (id: number) => {
+    try {
+      await api.stopSoak(id);
+      await loadSoakResults();
+    } catch (err: any) {
+      alert(err.message);
+    }
+  };
+
+  const handleDeleteSoak = async (id: number) => {
+    if (!confirm('آیا از حذف این نتیجه تست اطمینان دارید؟')) return;
+    try {
+      await api.deleteSoak(id);
+      await loadSoakResults();
+    } catch (err: any) {
+      alert(err.message);
+    }
+  };
+
   return (
     <div className="space-y-6">
       <div>
@@ -92,7 +159,7 @@ export const DiagnosticsPage: React.FC = () => {
           <span>{t.diagnostics}</span>
         </h2>
         <p className="text-xs text-slate-400 mt-1">
-          مجموعه ابزارهای تشخیصی برای یافتن MTU بهینه، تست مسیر، پایش کانترکت و کشف بن فایروال.
+          مجموعه ابزارهای تشخیصی برای یافتن MTU بهینه، تست مسیر، پایش کانترکت، تست تاب‌آوری و کشف بن فایروال.
         </p>
       </div>
 
@@ -104,6 +171,7 @@ export const DiagnosticsPage: React.FC = () => {
           { id: 'traceroute', label: t.traceroute },
           { id: 'ban', label: t.banDetector },
           { id: 'conntrack', label: t.conntrack },
+          { id: 'soak', label: t.soakTest },
         ].map((tab) => (
           <button
             key={tab.id}
@@ -333,6 +401,186 @@ export const DiagnosticsPage: React.FC = () => {
           ) : (
             <p className="text-xs text-slate-400">دکمه «بروزرسانی آمار» را برای مشاهده وضعیت جدول بزنید.</p>
           )}
+        </div>
+      )}
+
+      {/* Soak Test Tool */}
+      {activeTab === 'soak' && (
+        <div className="space-y-6">
+          <div className="glass-panel p-6 rounded-2xl space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-base font-bold text-slate-100 flex items-center gap-2">
+                  <Clock className="w-5 h-5 text-emerald-400" />
+                  <span>{t.soakTest}</span>
+                </h3>
+                <p className="text-xs text-slate-400 mt-1">
+                  {t.soakDesc}
+                </p>
+              </div>
+              <button
+                onClick={loadSoakResults}
+                className="p-2 bg-dark-surface hover:bg-dark-card border border-dark-border text-slate-300 rounded-xl transition-all"
+                title="تازه سازی نتایج"
+              >
+                <RefreshCw className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleStartSoak} className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-6 gap-3 pt-2">
+              <div>
+                <label className="block text-[11px] text-slate-400 mb-1">{t.protocol} / {t.mode}</label>
+                <select
+                  value={soakMethod}
+                  onChange={(e) => setSoakMethod(e.target.value as Method)}
+                  className="w-full bg-dark-surface border border-dark-border rounded-xl px-3 py-2 text-xs font-mono text-slate-100 outline-none"
+                >
+                  <option value="tls-rev">tls-rev (TLS 1.3)</option>
+                  <option value="udp-aead">udp-aead (UDP)</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[11px] text-slate-400 mb-1">{t.targetHost}</label>
+                <input
+                  type="text"
+                  value={soakTarget}
+                  onChange={(e) => setSoakTarget(e.target.value)}
+                  placeholder="127.0.0.1"
+                  className="w-full bg-dark-surface border border-dark-border rounded-xl px-3 py-2 text-xs font-mono text-slate-100 outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] text-slate-400 mb-1">پورت مقصد</label>
+                <input
+                  type="number"
+                  value={soakPort}
+                  onChange={(e) => setSoakPort(Number(e.target.value))}
+                  placeholder="8443"
+                  className="w-full bg-dark-surface border border-dark-border rounded-xl px-3 py-2 text-xs font-mono text-slate-100 outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] text-slate-400 mb-1">{t.durationSec}</label>
+                <select
+                  value={soakDuration}
+                  onChange={(e) => setSoakDuration(Number(e.target.value))}
+                  className="w-full bg-dark-surface border border-dark-border rounded-xl px-3 py-2 text-xs font-mono text-slate-100 outline-none"
+                >
+                  <option value={1800}>30 دقیقه (1800s)</option>
+                  <option value={3600}>1 ساعت (3600s)</option>
+                  <option value={21600}>6 ساعت (21600s)</option>
+                  <option value={86400}>24 ساعت (86400s)</option>
+                  <option value={0}>نامحدود (دستی)</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[11px] text-slate-400 mb-1">توضیحات / یادداشت</label>
+                <input
+                  type="text"
+                  value={soakNotes}
+                  onChange={(e) => setSoakNotes(e.target.value)}
+                  placeholder="مثلا پورت همراه اول"
+                  className="w-full bg-dark-surface border border-dark-border rounded-xl px-3 py-2 text-xs text-slate-100 outline-none"
+                />
+              </div>
+
+              <div className="flex items-end">
+                <button
+                  type="submit"
+                  disabled={soakStarting}
+                  className="w-full h-[34px] bg-emerald-500 hover:bg-emerald-600 disabled:opacity-50 text-white rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all"
+                >
+                  <Play className="w-3.5 h-3.5 fill-current" />
+                  <span>{soakStarting ? 'در حال ثبت...' : t.startSoak}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+
+          {/* Results Table */}
+          <div className="glass-panel p-6 rounded-2xl space-y-4">
+            <h4 className="text-sm font-bold text-slate-100">نتایج و تاریخچه تست‌های تاب‌آوری</h4>
+            {soakResults.length === 0 ? (
+              <p className="text-xs text-slate-400 py-4 text-center">هنوز هیچ تست تاب‌آوری ثبت نشده است.</p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-right text-xs font-mono">
+                  <thead>
+                    <tr className="border-b border-dark-border text-slate-400">
+                      <th className="pb-2.5 px-3">#</th>
+                      <th className="pb-2.5 px-3">{t.protocol}</th>
+                      <th className="pb-2.5 px-3">پورت</th>
+                      <th className="pb-2.5 px-3">زمان شروع</th>
+                      <th className="pb-2.5 px-3">وضعیت</th>
+                      <th className="pb-2.5 px-3">{t.deathReason}</th>
+                      <th className="pb-2.5 px-3">یادداشت</th>
+                      <th className="pb-2.5 px-3 text-center">عملیات</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-dark-border/40">
+                    {soakResults.map((s) => (
+                      <tr key={s.id} className="text-slate-200 hover:bg-white/[0.02]">
+                        <td className="py-3 px-3 text-slate-400">{s.id}</td>
+                        <td className="py-3 px-3 font-semibold text-cyan-400">{s.method}</td>
+                        <td className="py-3 px-3 text-emerald-400">{s.port}</td>
+                        <td className="py-3 px-3 text-slate-300">
+                          {new Date(s.started_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
+                        </td>
+                        <td className="py-3 px-3">
+                          {s.is_active || (!s.ended_at && !s.death_reason) ? (
+                            <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/30">
+                              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
+                              {t.active}
+                            </span>
+                          ) : s.death_reason?.includes('survived') ? (
+                            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/10 text-emerald-300 border border-emerald-500/20">
+                              {t.survived}
+                            </span>
+                          ) : s.death_reason?.includes('stopped') ? (
+                            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500/10 text-amber-300 border border-amber-500/20">
+                              {t.stopped}
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-rose-500/10 text-rose-300 border border-rose-500/20">
+                              {t.failed}
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-3 px-3 text-slate-400 max-w-xs truncate" title={s.death_reason || ''}>
+                          {s.death_reason || (s.is_active ? 'در حال پایش مستمر...' : '-')}
+                        </td>
+                        <td className="py-3 px-3 text-slate-400">{s.notes || '-'}</td>
+                        <td className="py-3 px-3 text-center">
+                          <div className="flex items-center justify-center gap-1.5">
+                            {(s.is_active || (!s.ended_at && !s.death_reason)) && (
+                              <button
+                                onClick={() => handleStopSoak(s.id)}
+                                className="p-1.5 text-amber-400 hover:bg-amber-500/10 rounded-lg transition-all"
+                                title={t.stopSoak}
+                              >
+                                <Square className="w-3.5 h-3.5 fill-current" />
+                              </button>
+                            )}
+                            <button
+                              onClick={() => handleDeleteSoak(s.id)}
+                              className="p-1.5 text-rose-400 hover:bg-rose-500/10 rounded-lg transition-all"
+                              title="حذف"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
         </div>
       )}
     </div>
