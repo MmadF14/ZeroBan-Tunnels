@@ -46,6 +46,9 @@ const (
 // SecretSize is the tunnel secret length in bytes.
 const SecretSize = 32
 
+// DefaultAgentPort is the default TCP port for mutual control-channel communication across the tunnel.
+const DefaultAgentPort = 5188
+
 // Tunnel is one tunnel's desired configuration.
 type Tunnel struct {
 	ID        int64

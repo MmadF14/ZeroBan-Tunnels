@@ -57,7 +57,7 @@ acceptance check passing. Tick the box when done.
 - [x] **2.2 reconciler.** Desired vs actual for interfaces, rules, routes, units; fixes drift
   and logs each fix.
   *Check:* delete a DNAT rule by hand → restored within 30 s with a log line.
-- [ ] **2.3 control channel.** Small authenticated API between the two agents over the tunnel
+- [x] **2.3 control channel.** Small authenticated API between the two agents over the tunnel
   (peer agent port on tunnel IP): ping, clock, counters, ban-check request.
   *Check:* unit + netns tests.
 - [ ] **2.4 diagnostics.** PMTU search, traceroute, TCP check, clock skew, ban detector
