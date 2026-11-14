@@ -26,6 +26,8 @@ export interface Forward {
   proto: Proto;
   public_port: number;
   dest_port: number;
+  target_addr?: string;
+  target_port?: number;
   mode: ForwardMode;
   enabled: boolean;
   created_at: string;

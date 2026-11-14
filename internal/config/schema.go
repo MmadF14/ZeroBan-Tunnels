@@ -16,7 +16,7 @@ CREATE TABLE tunnels (
 	id         INTEGER PRIMARY KEY,
 	name       TEXT NOT NULL UNIQUE,
 	role       TEXT NOT NULL CHECK (role IN ('iran', 'kharej')),
-	method     TEXT NOT NULL CHECK (method IN ('udp-aead', 'tls-rev')),
+	method     TEXT NOT NULL CHECK (method IN ('udp-aead', 'tls-rev', 'ws-cdn', 'ss-aead', 'rathole')),
 	iran_addr  TEXT NOT NULL,
 	port       INTEGER NOT NULL CHECK (port BETWEEN 1 AND 65535),
 	secret     BLOB NOT NULL CHECK (length(secret) = 32),
@@ -56,7 +56,7 @@ CREATE INDEX events_at ON events(at);
 
 CREATE TABLE soak_results (
 	id           INTEGER PRIMARY KEY,
-	method       TEXT NOT NULL CHECK (method IN ('udp-aead', 'tls-rev')),
+	method       TEXT NOT NULL CHECK (method IN ('udp-aead', 'tls-rev', 'ws-cdn', 'ss-aead', 'rathole')),
 	port         INTEGER NOT NULL CHECK (port BETWEEN 1 AND 65535),
 	started_at   INTEGER NOT NULL,
 	ended_at     INTEGER,
@@ -72,6 +72,11 @@ ALTER TABLE tunnels ADD COLUMN backup_port INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE tunnels ADD COLUMN spare_addrs TEXT NOT NULL DEFAULT '';
 ALTER TABLE tunnels ADD COLUMN active_mode TEXT NOT NULL DEFAULT 'primary';
 ALTER TABLE tunnels ADD COLUMN active_addr TEXT NOT NULL DEFAULT '';
+`,
+	// 3: multi-hop relay chaining (target_addr/target_port on forwards)
+	`
+ALTER TABLE forwards ADD COLUMN target_addr TEXT NOT NULL DEFAULT '';
+ALTER TABLE forwards ADD COLUMN target_port INTEGER NOT NULL DEFAULT 0;
 `,
 }
 

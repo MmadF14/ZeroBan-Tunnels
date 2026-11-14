@@ -71,6 +71,8 @@ func (f *Forward) Validate() error {
 		return invalid("public port %d out of range", f.PublicPort)
 	case !validPort(f.DestPort):
 		return invalid("dest port %d out of range", f.DestPort)
+	case f.TargetPort != 0 && !validPort(f.TargetPort):
+		return invalid("target port %d out of range", f.TargetPort)
 	case f.Mode != ModePreserveIP && f.Mode != ModeSNAT:
 		return invalid("mode %q", f.Mode)
 	}

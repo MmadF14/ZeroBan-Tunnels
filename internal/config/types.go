@@ -114,17 +114,20 @@ func (t *Tunnel) NextSpareAddr() string {
 	return all[0]
 }
 
-// Forward maps a public port on iran to a port on the kharej tunnel IP.
+// Forward maps a public port on iran to a port on the kharej tunnel IP,
+// or relays it to a target address/port for multi-hop chaining.
 type Forward struct {
-	ID         int64
-	TunnelID   int64
-	Proto      Proto
-	PublicPort int
-	DestPort   int
-	Mode       ForwardMode
-	Enabled    bool
-	CreatedAt  time.Time
-	UpdatedAt  time.Time
+	ID         int64       `json:"id"`
+	TunnelID   int64       `json:"tunnel_id"`
+	Proto      Proto       `json:"proto"`
+	PublicPort int         `json:"public_port"`
+	DestPort   int         `json:"dest_port"`
+	TargetAddr string      `json:"target_addr,omitempty"` // For multi-hop relay chaining
+	TargetPort int         `json:"target_port,omitempty"` // Optional target port, 0 uses DestPort
+	Mode       ForwardMode `json:"mode"`
+	Enabled    bool        `json:"enabled"`
+	CreatedAt  time.Time   `json:"created_at"`
+	UpdatedAt  time.Time   `json:"updated_at"`
 }
 
 // Event is one entry in the event timeline. TunnelID 0 means not tied to a tunnel.

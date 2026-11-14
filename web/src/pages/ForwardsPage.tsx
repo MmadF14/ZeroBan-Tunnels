@@ -15,6 +15,8 @@ export const ForwardsPage: React.FC = () => {
   const [tunnelId, setTunnelId] = useState<number>(0);
   const [publicPort, setPublicPort] = useState(8080);
   const [destPort, setDestPort] = useState(80);
+  const [targetAddr, setTargetAddr] = useState('');
+  const [targetPort, setTargetPort] = useState(0);
   const [proto, setProto] = useState<Proto>('tcp');
   const [mode, setMode] = useState<ForwardMode>('preserve-ip');
   const [preview, setPreview] = useState<PreviewResponse | null>(null);
@@ -47,6 +49,8 @@ export const ForwardsPage: React.FC = () => {
           proto,
           public_port: publicPort,
           dest_port: destPort,
+          target_addr: targetAddr.trim() || undefined,
+          target_port: targetPort > 0 ? targetPort : undefined,
           mode,
           enabled: true,
         },
@@ -65,12 +69,16 @@ export const ForwardsPage: React.FC = () => {
           proto,
           public_port: publicPort,
           dest_port: destPort,
+          target_addr: targetAddr.trim() || undefined,
+          target_port: targetPort > 0 ? targetPort : undefined,
           mode,
           enabled: true,
         },
       });
       setShowModal(false);
       setPreview(null);
+      setTargetAddr('');
+      setTargetPort(0);
       loadData();
     } catch (err: any) {
       alert(err.message);
@@ -144,7 +152,16 @@ export const ForwardsPage: React.FC = () => {
                         {f.public_port}
                       </td>
                       <td className="py-3 px-3 text-cyan-400">
-                        {f.dest_port}
+                        {f.target_addr ? (
+                          <div className="flex items-center gap-1.5 font-mono text-[11px]">
+                            <span className="text-slate-400">{f.dest_port} ➔</span>
+                            <span className="text-purple-400 bg-purple-500/10 px-1.5 py-0.5 rounded border border-purple-500/20">
+                              {f.target_addr}:{f.target_port || f.dest_port}
+                            </span>
+                          </div>
+                        ) : (
+                          f.dest_port
+                        )}
                       </td>
                       <td className="py-3 px-3 uppercase text-slate-400">
                         {f.proto}
@@ -244,6 +261,36 @@ export const ForwardsPage: React.FC = () => {
                     <option value="snat">{t.snat}</option>
                   </select>
                 </div>
+              </div>
+
+              {/* Multi-Hop Relay Chaining */}
+              <div className="p-3 rounded-xl bg-purple-500/5 border border-purple-500/20 space-y-2">
+                <label className="text-xs font-semibold text-purple-300 block">
+                  رله زنجیره‌ای چند مقصدی (Multi-Hop Relay - اختیاری)
+                </label>
+                <div className="grid grid-cols-3 gap-2">
+                  <div className="col-span-2">
+                    <input
+                      type="text"
+                      placeholder="IP مقصد نهایی (مثلاً 10.88.2.2)"
+                      value={targetAddr}
+                      onChange={(e) => setTargetAddr(e.target.value)}
+                      className="w-full bg-dark-surface border border-dark-border rounded-xl px-3 py-1.5 text-xs font-mono text-slate-100 outline-none placeholder:text-slate-500"
+                    />
+                  </div>
+                  <div>
+                    <input
+                      type="number"
+                      placeholder="پورت مقصد نهایی"
+                      value={targetPort || ''}
+                      onChange={(e) => setTargetPort(Number(e.target.value))}
+                      className="w-full bg-dark-surface border border-dark-border rounded-xl px-3 py-1.5 text-xs font-mono text-slate-100 outline-none placeholder:text-slate-500"
+                    />
+                  </div>
+                </div>
+                <p className="text-[10px] text-slate-400 leading-tight">
+                  اگر این فیلد پر شود، سرور خارج این تانل به عنوان گره واسط (Relay) عمل کرده و ترافیک را به سرور بعدی هدایت می‌کند.
+                </p>
               </div>
             </div>
 

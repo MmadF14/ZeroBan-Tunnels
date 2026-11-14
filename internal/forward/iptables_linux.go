@@ -56,6 +56,23 @@ func (b *iptablesBackend) Apply(ctx context.Context, cfg Config) error {
 				continue
 			}
 			proto := string(f.Proto)
+			targetPort := f.DestPort
+			if f.TargetPort > 0 {
+				targetPort = f.TargetPort
+			}
+
+			if f.TargetAddr != "" {
+				// Multi-hop relay chaining: forward directly to target address/relay hop
+				dest := fmt.Sprintf("%s:%d", f.TargetAddr, targetPort)
+				err := b.run(ctx, "-t", "nat", "-A", "ZB-PREROUTING", "-p", proto, "--dport", strconv.Itoa(f.PublicPort), "-j", "DNAT", "--to-destination", dest)
+				if err != nil {
+					return fmt.Errorf("dnat relay forward %d: %w", f.ID, err)
+				}
+				if f.Mode == config.ModeSNAT {
+					_ = b.run(ctx, "-t", "nat", "-A", "ZB-POSTROUTING", "-o", iface, "-p", proto, "-d", f.TargetAddr, "--dport", strconv.Itoa(targetPort), "-j", "SNAT", "--to-source", cfg.IranIP.String())
+				}
+				continue
+			}
 
 			if len(activePeers) <= 1 {
 				destIP := cfg.KharejIP.String()
@@ -135,6 +152,20 @@ func (b *iptablesBackend) Apply(ctx context.Context, cfg Config) error {
 	// 4. Setup policy routing via netlink
 	if err := setupPolicyRouting(cfg); err != nil {
 		return fmt.Errorf("kharej policy routing: %w", err)
+	}
+
+	// 5. Multi-hop relay forwarding on Kharej (relay node)
+	for _, f := range cfg.Forwards {
+		if !f.Enabled || f.TargetAddr == "" {
+			continue
+		}
+		targetPort := f.DestPort
+		if f.TargetPort > 0 {
+			targetPort = f.TargetPort
+		}
+		dest := fmt.Sprintf("%s:%d", f.TargetAddr, targetPort)
+		_ = b.run(ctx, "-t", "nat", "-A", "ZB-PREROUTING", "-p", string(f.Proto), "-i", iface, "--dport", strconv.Itoa(f.DestPort), "-j", "DNAT", "--to-destination", dest)
+		_ = b.run(ctx, "-t", "nat", "-A", "ZB-POSTROUTING", "-p", string(f.Proto), "-d", f.TargetAddr, "--dport", strconv.Itoa(targetPort), "-j", "MASQUERADE")
 	}
 
 	return nil
