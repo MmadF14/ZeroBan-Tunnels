@@ -21,7 +21,7 @@ func validPort(p int) bool { return p >= 1 && p <= 65535 }
 
 // ValidMethod reports whether m is a known carrier.
 func ValidMethod(m Method) bool {
-	return m == MethodUDPAEAD || m == MethodTLSRev || m == MethodWSCDN || m == MethodSSAEAD
+	return m == MethodUDPAEAD || m == MethodTLSRev || m == MethodWSCDN || m == MethodSSAEAD || m == MethodRathole
 }
 
 // Validate checks a tunnel before it is stored.

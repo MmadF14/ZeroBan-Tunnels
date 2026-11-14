@@ -226,6 +226,24 @@ export const NewTunnelWizard: React.FC<NewTunnelWizardProps> = ({ onComplete, on
                   استریم TCP با آنتروپی ۱۰۰٪ تصادفی بدون هیچ هدر و فینگرپرینت قابل شناسایی، مقاوم در برابر Active Probing و فیلترینگ عمیق.
                 </p>
               </button>
+
+              <button
+                type="button"
+                onClick={() => setMethod('rathole')}
+                className={`p-5 rounded-2xl border text-right transition-all sm:col-span-2 ${
+                  method === 'rathole'
+                    ? 'border-rose-500 bg-rose-500/10 shadow-lg shadow-rose-500/10'
+                    : 'border-dark-border bg-dark-surface/60 hover:border-slate-600'
+                }`}
+              >
+                <div className="flex items-center justify-between mb-2">
+                  <span className="font-bold text-slate-100">Rathole-Mux (استخر کانکشن‌های مالتی‌پلکس سریع)</span>
+                  <Radio className="w-5 h-5 text-rose-400" />
+                </div>
+                <p className="text-xs text-slate-400 leading-relaxed">
+                  استخر کانکشن‌های موازی پیش‌گرم (Pre-warmed) با پایش هارت‌بیت زیرثانیه‌ای. مقاومت ۱۰۰٪ در برابر بستن تصادفی کانکشن‌ها توسط فایروال بدون قطع شدن تانل.
+                </p>
+              </button>
             </div>
 
             <div className="flex justify-between pt-4">

@@ -18,6 +18,7 @@ const (
 	MethodTLSRev  Method = "tls-rev"
 	MethodWSCDN   Method = "ws-cdn"
 	MethodSSAEAD  Method = "ss-aead"
+	MethodRathole Method = "rathole"
 )
 
 // Proto is a forwarded transport protocol.

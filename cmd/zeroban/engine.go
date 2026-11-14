@@ -14,6 +14,7 @@ import (
 	"github.com/MmadF14/zeroban-tunnels/internal/carrier/udpaead"
 	"github.com/MmadF14/zeroban-tunnels/internal/carrier/wscdn"
 	"github.com/MmadF14/zeroban-tunnels/internal/carrier/ssaead"
+	"github.com/MmadF14/zeroban-tunnels/internal/carrier/rathole"
 	"github.com/MmadF14/zeroban-tunnels/internal/config"
 	"github.com/MmadF14/zeroban-tunnels/internal/engine"
 	"github.com/MmadF14/zeroban-tunnels/internal/store"
@@ -117,6 +118,15 @@ func runEngine(name string) error {
 		}, logger)
 	case config.MethodSSAEAD:
 		c, err = ssaead.New(ssaead.Config{
+			TunnelName: t.Name,
+			Role:       t.Role,
+			IranAddr:   t.EffectiveAddr(),
+			Port:       t.EffectivePort(),
+			Secret:     t.Secret,
+			Profile:    t.Profile,
+		}, logger)
+	case config.MethodRathole:
+		c, err = rathole.New(rathole.Config{
 			TunnelName: t.Name,
 			Role:       t.Role,
 			IranAddr:   t.EffectiveAddr(),

@@ -105,8 +105,9 @@ acceptance check passing. Tick the box when done.
 - [x] **6.2 Anti-DPI transports (Shadowsocks / DTLS / DNS).** Pluggable obfuscated transport carriers
   for hostile networks with active DPI probing (inspired by Gost-Tunnel-Manager): Shadowsocks-AEAD
   pure-entropy TCP transport with chunk framing, plus DTLS 1.2 and DNS framing profiles for UDP.
-- [ ] **6.3 Rathole-style high-performance NAT traversal & multiplexing.** Low-latency multiplexed
-  stream carrier with heartbeats and auto-reconnect (inspired by RatholeEngine).
+- [x] **6.3 Rathole-style high-performance NAT traversal & multiplexing.** Low-latency multiplexed
+  stream carrier with sub-second heartbeats, pre-warmed channel pool, and instant zero-stall
+  failover upon ISP TCP connection drops (inspired by RatholeEngine).
 - [ ] **6.4 Multi-hop relay chaining.** Forwarding traffic through an intermediate bounce node
   (Iran -> Relay Kharej -> Target Kharej).
 - [ ] **6.5 Real-time log streaming & interactive traffic topology graph.** WebSocket live log stream
