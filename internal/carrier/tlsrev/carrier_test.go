@@ -108,6 +108,94 @@ func TestDecoyServedOnInvalidAuth(t *testing.T) {
 	}
 }
 
+func TestDecoyProxyToCustomServer(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	// 1. Start mock local website on loopback
+	decoyLn, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer decoyLn.Close()
+
+	go func() {
+		for {
+			conn, err := decoyLn.Accept()
+			if err != nil {
+				return
+			}
+			go func(c net.Conn) {
+				defer c.Close()
+				buf := make([]byte, 512)
+				_, _ = c.Read(buf)
+				_, _ = c.Write([]byte("HTTP/1.1 200 OK\r\nServer: MyCustomSite\r\nContent-Length: 17\r\n\r\nHello Decoy World"))
+			}(conn)
+		}
+	}()
+
+	decoyAddr := decoyLn.Addr().String()
+
+	// 2. Start Iran server configured with DecoyAddr
+	iranCfg := Config{
+		TunnelName:  "zb-iran",
+		Role:        config.RoleIran,
+		ListenAddr:  "127.0.0.1",
+		Port:        0,
+		Secret:      testSecret,
+		SNI:         "localhost",
+		AuthTimeout: 200 * time.Millisecond,
+		DecoyAddr:   decoyAddr,
+	}
+
+	iran, err := New(iranCfg, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := iran.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer iran.Close()
+
+	_, portStr, err := net.SplitHostPort(iran.listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// 3. Dial with standard TLS client as prober
+	tlsConn, err := tls.Dial("tcp", net.JoinHostPort("127.0.0.1", portStr), &tls.Config{
+		InsecureSkipVerify: true,
+		MinVersion:         tls.VersionTLS13,
+		MaxVersion:         tls.VersionTLS13,
+	})
+	if err != nil {
+		t.Fatalf("tls.Dial failed: %v", err)
+	}
+	defer tlsConn.Close()
+
+	// Send an unauthenticated HTTP GET probe
+	_, _ = tlsConn.Write([]byte("GET /index.html HTTP/1.1\r\nHost: localhost\r\n\r\n"))
+
+	// 4. Verify received response came from the custom decoy backend!
+	respBuf := make([]byte, 512)
+	n, err := tlsConn.Read(respBuf)
+	if err != nil && err != io.EOF {
+		t.Fatalf("read custom decoy response failed: %v", err)
+	}
+
+	respStr := string(respBuf[:n])
+	if !strings.Contains(respStr, "Hello Decoy World") || !strings.Contains(respStr, "MyCustomSite") {
+		t.Fatalf("expected custom decoy site response, got %q", respStr)
+	}
+
+	time.Sleep(50 * time.Millisecond)
+
+	cnt := iran.Counters()
+	if cnt.DecoyServed == 0 || cnt.AuthFail == 0 {
+		t.Errorf("expected DecoyServed and AuthFail > 0, got %+v", cnt)
+	}
+}
+
 func TestHash5Tuple(t *testing.T) {
 	// Synthesize IPv4 TCP packet (20 bytes IP header + 20 bytes TCP header)
 	pkt1 := make([]byte, 40)
@@ -337,6 +425,115 @@ func TestStreamDeadAndReplaced(t *testing.T) {
 	if !replaced {
 		t.Errorf("stream was not replaced: streamDead=%d, healthyCount=%d",
 			kharej.Counters().StreamDead, kharej.pool.healthyCount())
+	}
+}
+
+func TestStreamRotation(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	iranCfg := Config{
+		TunnelName:  "zb-iran",
+		Role:        config.RoleIran,
+		ListenAddr:  "127.0.0.1",
+		Port:        0,
+		Secret:      testSecret,
+		StreamCount: 2,
+		SNI:         "localhost",
+	}
+
+	iran, err := New(iranCfg, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := iran.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer iran.Close()
+
+	_, portStr, _ := net.SplitHostPort(iran.listener.Addr().String())
+	var iranPort int
+	for _, c := range portStr {
+		iranPort = iranPort*10 + int(c-'0')
+	}
+
+	kharejCfg := Config{
+		TunnelName:  "zb-kharej",
+		Role:        config.RoleKharej,
+		ListenAddr:  "127.0.0.1",
+		IranAddr:    "127.0.0.1",
+		Port:        iranPort,
+		Secret:      testSecret,
+		StreamCount: 2,
+		SNI:         "localhost",
+		MinRotate:   60 * time.Millisecond,
+		MaxRotate:   120 * time.Millisecond,
+	}
+
+	kharej, err := New(kharejCfg, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := kharej.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer kharej.Close()
+
+	// Wait for 2 streams to be healthy
+	for i := 0; i < 20; i++ {
+		time.Sleep(50 * time.Millisecond)
+		if kharej.pool.healthyCount() == 2 && iran.pool.healthyCount() == 2 {
+			break
+		}
+	}
+	if kharej.pool.healthyCount() != 2 {
+		t.Fatalf("expected 2 healthy streams, got %d", kharej.pool.healthyCount())
+	}
+
+	// Send an initial packet to verify connectivity before rotation
+	testPkt := []byte{0x45, 0x00, 0x00, 0x1c, 0x00, 0x01, 0x00, 0x00, 0x40, 0x01, 0x00, 0x00, 10, 88, 1, 2, 10, 88, 1, 1}
+	if err := kharej.Send(testPkt); err != nil {
+		t.Fatalf("send before rotation failed: %v", err)
+	}
+	recvBuf := make([]byte, 1500)
+	n, err := iran.Recv(recvBuf)
+	if err != nil || !bytes.Equal(recvBuf[:n], testPkt) {
+		t.Fatalf("recv before rotation failed: n=%d, err=%v", n, err)
+	}
+
+	// Wait for rotation to occur (MinRotate is 60ms, wait up to 2.5s)
+	var rotated bool
+	for i := 0; i < 50; i++ {
+		time.Sleep(50 * time.Millisecond)
+		if kharej.Counters().StreamRotated >= 1 && iran.Counters().StreamRotated >= 1 {
+			rotated = true
+			break
+		}
+	}
+
+	if !rotated {
+		t.Fatalf("stream was not rotated in time: kharej_rotated=%d, iran_rotated=%d",
+			kharej.Counters().StreamRotated, iran.Counters().StreamRotated)
+	}
+
+	// Verify no false stream_dead on Iran
+	if iran.Counters().StreamDead != 0 {
+		t.Errorf("iran StreamDead = %d, expected 0 during clean rotation", iran.Counters().StreamDead)
+	}
+
+	// Send another packet after rotation to verify connectivity continues smoothly
+	testPkt2 := []byte{0x45, 0x00, 0x00, 0x1c, 0x00, 0x02, 0x00, 0x00, 0x40, 0x01, 0x00, 0x00, 10, 88, 1, 2, 10, 88, 1, 1}
+	if err := kharej.Send(testPkt2); err != nil {
+		t.Fatalf("send after rotation failed: %v", err)
+	}
+	n2, err := iran.Recv(recvBuf)
+	if err != nil || !bytes.Equal(recvBuf[:n2], testPkt2) {
+		t.Fatalf("recv after rotation failed: n=%d, err=%v", n2, err)
+	}
+
+	// Pool should maintain stream count
+	if kharej.pool.healthyCount() < 2 {
+		t.Errorf("kharej healthy count = %d, expected >= 2", kharej.pool.healthyCount())
 	}
 }
 

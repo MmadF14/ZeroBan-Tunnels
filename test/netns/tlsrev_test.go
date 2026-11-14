@@ -166,3 +166,126 @@ func TestTLSRevNetnsTunnel(t *testing.T) {
 		t.Fatalf("ping after stream recovery failed: %v\n%s", err, out)
 	}
 }
+
+func TestTLSRevStreamRotationNetns(t *testing.T) {
+	requireRoot(t)
+
+	nsIran := newNS(t, "iran-rot")
+	nsKharej := newNS(t, "kharej-rot")
+
+	vethIranIP := "192.168.221.1/24"
+	vethKharejIP := "192.168.221.2/24"
+	setupVeth(t, nsIran, nsKharej, vethIranIP, vethKharejIP)
+
+	tunIranIP := netip.MustParseAddr("10.88.4.1")
+	tunKharejIP := netip.MustParseAddr("10.88.4.2")
+	const mtu = 1360
+	const tcpPort = 55445
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	var devIran *tun.Device
+	var carrierIran *tlsrev.Carrier
+	var engIran *engine.Engine
+
+	err := inNS(nsIran, func() error {
+		var err error
+		devIran, err = tun.Create(tun.Config{Name: "t4", Local: tunIranIP, Peer: tunKharejIP, MTU: mtu})
+		if err != nil {
+			return fmt.Errorf("create tun iran: %w", err)
+		}
+		carrierIran, err = tlsrev.New(tlsrev.Config{
+			TunnelName:  "zb-iran",
+			Role:        config.RoleIran,
+			ListenAddr:  "192.168.221.1",
+			Port:        tcpPort,
+			Secret:      testSecret,
+			StreamCount: 2,
+			SNI:         "localhost",
+		}, nil)
+		if err != nil {
+			return fmt.Errorf("new carrier iran: %w", err)
+		}
+		engIran, err = engine.New(engine.Config{TunnelName: "zb-iran"}, devIran, carrierIran, nil)
+		return err
+	})
+	if err != nil {
+		t.Fatalf("setup iran: %v", err)
+	}
+
+	var devKharej *tun.Device
+	var carrierKharej *tlsrev.Carrier
+	var engKharej *engine.Engine
+
+	err = inNS(nsKharej, func() error {
+		var err error
+		devKharej, err = tun.Create(tun.Config{Name: "t4", Local: tunKharejIP, Peer: tunIranIP, MTU: mtu})
+		if err != nil {
+			return fmt.Errorf("create tun kharej: %w", err)
+		}
+		carrierKharej, err = tlsrev.New(tlsrev.Config{
+			TunnelName:  "zb-kharej",
+			Role:        config.RoleKharej,
+			ListenAddr:  "192.168.221.2",
+			IranAddr:    "192.168.221.1",
+			Port:        tcpPort,
+			Secret:      testSecret,
+			StreamCount: 2,
+			SNI:         "localhost",
+			MinRotate:   100 * time.Millisecond,
+			MaxRotate:   200 * time.Millisecond,
+		}, nil)
+		if err != nil {
+			return fmt.Errorf("new carrier kharej: %w", err)
+		}
+		engKharej, err = engine.New(engine.Config{TunnelName: "zb-kharej"}, devKharej, carrierKharej, nil)
+		return err
+	})
+	if err != nil {
+		t.Fatalf("setup kharej: %v", err)
+	}
+
+	t.Cleanup(func() {
+		cancel()
+		_ = devIran.Close()
+		_ = devKharej.Close()
+		_ = carrierIran.Close()
+		_ = carrierKharej.Close()
+	})
+
+	go func() { _ = inNS(nsIran, func() error { return engIran.Run(ctx) }) }()
+	go func() { _ = inNS(nsKharej, func() error { return engKharej.Run(ctx) }) }()
+
+	for i := 0; i < 30; i++ {
+		time.Sleep(100 * time.Millisecond)
+		if carrierKharej.State() == carrier.StateUp && carrierIran.State() == carrier.StateUp {
+			break
+		}
+	}
+
+	// Ping before rotation
+	out, err := nsExec(nsKharej, 5*time.Second, "ping", "-c", "2", "-W", "1", tunIranIP.String())
+	if err != nil {
+		t.Fatalf("ping before rotation failed: %v\n%s", err, out)
+	}
+
+	// Wait for rotation
+	var rotated bool
+	for i := 0; i < 30; i++ {
+		time.Sleep(100 * time.Millisecond)
+		if carrierKharej.Counters().StreamRotated >= 1 {
+			rotated = true
+			break
+		}
+	}
+	if !rotated {
+		t.Fatalf("expected stream rotation, got count: %d", carrierKharej.Counters().StreamRotated)
+	}
+
+	// Ping after rotation continues to work without disruption
+	out, err = nsExec(nsKharej, 5*time.Second, "ping", "-c", "2", "-W", "1", tunIranIP.String())
+	if err != nil {
+		t.Fatalf("ping after rotation failed: %v\n%s", err, out)
+	}
+}

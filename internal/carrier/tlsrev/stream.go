@@ -15,6 +15,7 @@ const (
 	frameData     byte = 0x01
 	frameEchoReq  byte = 0x02
 	frameEchoResp byte = 0x03
+	frameRotate   byte = 0x04
 
 	echoInterval = 5 * time.Second
 	echoTimeout  = 15 * time.Second
@@ -39,12 +40,14 @@ type Stream struct {
 	stuckSince atomic.Int64
 	dead       atomic.Bool
 	closed     atomic.Bool
+	rotated    atomic.Bool
 	closeChan  chan struct{}
 	closeOnce  sync.Once
 	onDead     func(id uint32)
+	onRotated  func(id uint32)
 }
 
-func newStream(id uint32, conn net.Conn, recvQueue chan<- []byte, onDead func(id uint32)) *Stream {
+func newStream(id uint32, conn net.Conn, recvQueue chan<- []byte, onDead func(id uint32), onRotated func(id uint32)) *Stream {
 	s := &Stream{
 		id:        id,
 		conn:      conn,
@@ -52,6 +55,7 @@ func newStream(id uint32, conn net.Conn, recvQueue chan<- []byte, onDead func(id
 		recvQueue: recvQueue,
 		closeChan: make(chan struct{}),
 		onDead:    onDead,
+		onRotated: onRotated,
 	}
 	s.lastEchoRx.Store(time.Now().UnixNano())
 	return s
@@ -146,6 +150,13 @@ func (s *Stream) readLoop() {
 			s.sendEchoResp()
 		case frameEchoResp:
 			// Handled by updating lastEchoRx above
+		case frameRotate:
+			s.rotated.Store(true)
+			if s.onRotated != nil {
+				s.onRotated(s.id)
+			}
+			_ = s.Close()
+			return
 		}
 	}
 }
@@ -198,14 +209,28 @@ func (s *Stream) sendEchoResp() {
 	}
 }
 
+func (s *Stream) sendRotateFrame() {
+	buf := []byte{0x00, 0x01, frameRotate}
+	select {
+	case s.sendQueue <- buf:
+	default:
+	}
+}
+
 func (s *Stream) markDead(reason string) {
-	if s.dead.Swap(true) {
+	if s.rotated.Load() || s.dead.Swap(true) {
 		return
 	}
 	s.Close()
 	if s.onDead != nil {
 		s.onDead(s.id)
 	}
+}
+
+// CloseForRotation marks the stream as rotated before closing so it doesn't trigger stream_dead.
+func (s *Stream) CloseForRotation() {
+	s.rotated.Store(true)
+	s.Close()
 }
 
 func (s *Stream) Close() error {

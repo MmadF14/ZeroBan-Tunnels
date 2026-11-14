@@ -2,11 +2,13 @@ package tlsrev
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/tls"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
+	"math/big"
 	"net"
 	"sync"
 	"sync/atomic"
@@ -25,6 +27,8 @@ const (
 	defaultDialTimeout     = 5 * time.Second
 	defaultRateLimitWindow = 5 * time.Second
 	defaultRecvQueueSize   = 512
+	defaultMinRotate       = 8 * time.Minute
+	defaultMaxRotate       = 25 * time.Minute
 )
 
 // Config holds settings for a tlsrev Carrier.
@@ -39,6 +43,9 @@ type Config struct {
 	AuthTimeout     time.Duration
 	RateLimitWindow time.Duration
 	ListenAddr      string // Optional override: default "0.0.0.0"
+	MinRotate       time.Duration
+	MaxRotate       time.Duration
+	DecoyAddr       string // Optional local HTTP/decoy target address to proxy failed auth, e.g. "127.0.0.1:80"
 }
 
 // Carrier implements the tls-rev transport: reverse TCP over TLS 1.3 with a stream pool.
@@ -47,10 +54,11 @@ type Carrier struct {
 	log *slog.Logger
 	rl  *logging.RateLimited
 
-	pool      *streamPool
-	counters  carrier.AtomicCounters
-	state     atomic.Pointer[carrier.State]
-	recvQueue chan []byte
+	pool         *streamPool
+	counters     carrier.AtomicCounters
+	state        atomic.Pointer[carrier.State]
+	recvQueue    chan []byte
+	nextStreamID atomic.Uint32
 
 	listener   net.Listener
 	closeChan  chan struct{}
@@ -83,6 +91,15 @@ func New(cfg Config, log *slog.Logger) (*Carrier, error) {
 	if cfg.RateLimitWindow <= 0 {
 		cfg.RateLimitWindow = defaultRateLimitWindow
 	}
+	if cfg.MinRotate <= 0 {
+		cfg.MinRotate = defaultMinRotate
+	}
+	if cfg.MaxRotate <= 0 {
+		cfg.MaxRotate = defaultMaxRotate
+	}
+	if cfg.MaxRotate < cfg.MinRotate {
+		cfg.MaxRotate = cfg.MinRotate
+	}
 	if cfg.SNI == "" {
 		cfg.SNI = "www.microsoft.com"
 	}
@@ -99,12 +116,20 @@ func New(cfg Config, log *slog.Logger) (*Carrier, error) {
 		recvQueue: make(chan []byte, defaultRecvQueueSize),
 		closeChan: make(chan struct{}),
 	}
+	c.nextStreamID.Store(uint32(cfg.StreamCount))
 	c.pool = newStreamPool(c.onStreamDead)
 
 	initState := carrier.StateDown
 	c.state.Store(&initState)
 
 	return c, nil
+}
+
+func (c *Carrier) onStreamRotated(id uint32) {
+	c.counters.IncStreamRotated()
+	c.pool.remove(id)
+	c.updateState()
+	c.log.Info("peer rotated stream retired", "stream_id", id)
 }
 
 func (c *Carrier) onStreamDead(id uint32) {
@@ -220,7 +245,7 @@ func (c *Carrier) handleIncomingStream(conn net.Conn) {
 		c.counters.IncDecoyServed()
 		c.rl.Log(slog.LevelWarn, "auth_timeout", "auth frame missing/timeout, serving decoy",
 			logging.KeyPeer, conn.RemoteAddr().String(), logging.KeyReason, err.Error())
-		serveDecoy(conn)
+		serveDecoy(conn, c.cfg.DecoyAddr)
 		return
 	}
 
@@ -230,7 +255,7 @@ func (c *Carrier) handleIncomingStream(conn net.Conn) {
 		c.counters.IncDecoyServed()
 		c.rl.Log(slog.LevelWarn, "auth_invalid", "auth frame invalid, serving decoy",
 			logging.KeyPeer, conn.RemoteAddr().String(), logging.KeyReason, err.Error())
-		serveDecoy(conn)
+		serveDecoy(conn, c.cfg.DecoyAddr)
 		return
 	}
 
@@ -238,7 +263,7 @@ func (c *Carrier) handleIncomingStream(conn net.Conn) {
 	_ = conn.SetReadDeadline(time.Time{})
 
 	// Authentication succeeded! Register stream into pool.
-	s := newStream(streamID, conn, c.recvQueue, c.onStreamDead)
+	s := newStream(streamID, conn, c.recvQueue, c.onStreamDead, c.onStreamRotated)
 	c.pool.add(s)
 	s.Start()
 	c.updateState()
@@ -274,6 +299,7 @@ func (c *Carrier) dialStreamWithBackoff(ctx context.Context, streamID uint32) {
 			c.pool.add(s)
 			s.Start()
 			c.updateState()
+			c.scheduleStreamRotation(ctx, s)
 			c.log.Info("established uTLS stream", "stream_id", streamID, "target", targetAddr)
 			return
 		}
@@ -325,7 +351,113 @@ func (c *Carrier) dialStream(ctx context.Context, target string, streamID uint32
 	}
 	_ = uconn.SetWriteDeadline(time.Time{})
 
-	return newStream(streamID, uconn, c.recvQueue, c.onStreamDead), nil
+	return newStream(streamID, uconn, c.recvQueue, c.onStreamDead, c.onStreamRotated), nil
+}
+
+func (c *Carrier) randomRotateInterval() time.Duration {
+	delta := c.cfg.MaxRotate - c.cfg.MinRotate
+	if delta <= 0 {
+		return c.cfg.MinRotate
+	}
+	n, err := rand.Int(rand.Reader, big.NewInt(int64(delta)))
+	if err != nil {
+		return c.cfg.MinRotate
+	}
+	return c.cfg.MinRotate + time.Duration(n.Int64())
+}
+
+func (c *Carrier) scheduleStreamRotation(ctx context.Context, s *Stream) {
+	if c.cfg.Role != config.RoleKharej {
+		return
+	}
+	interval := c.randomRotateInterval()
+	c.wg.Add(1)
+	go func() {
+		defer c.wg.Done()
+		timer := time.NewTimer(interval)
+		defer timer.Stop()
+
+		select {
+		case <-c.closeChan:
+			return
+		case <-ctx.Done():
+			return
+		case <-s.closeChan:
+			// Stream closed or died before rotation
+			return
+		case <-timer.C:
+			if s.IsDead() || c.closed.Load() {
+				return
+			}
+			c.rotateStream(ctx, s)
+		}
+	}()
+}
+
+func (c *Carrier) rotateStream(ctx context.Context, oldStream *Stream) {
+	if c.closed.Load() || ctx.Err() != nil {
+		return
+	}
+
+	targetAddr := net.JoinHostPort(c.cfg.IranAddr, fmt.Sprintf("%d", c.cfg.Port))
+	newID := c.nextStreamID.Add(1)
+
+	// Attempt to dial new stream (make-before-break)
+	s, err := c.dialStream(ctx, targetAddr, newID)
+	if err != nil {
+		c.counters.IncDialFail()
+		c.rl.Log(slog.LevelWarn, "rotate_dial_failed", "failed to dial replacement stream during rotation",
+			"old_id", oldStream.ID(), "new_id", newID, logging.KeyReason, err.Error())
+		// Retry rotation in a short backoff interval without killing old stream
+		c.wg.Add(1)
+		go func() {
+			defer c.wg.Done()
+			select {
+			case <-c.closeChan:
+				return
+			case <-ctx.Done():
+				return
+			case <-time.After(5 * time.Second):
+				if !oldStream.IsDead() && !c.closed.Load() {
+					c.rotateStream(ctx, oldStream)
+				}
+			}
+		}()
+		return
+	}
+
+	// New stream is connected and authenticated!
+	c.pool.add(s)
+	s.Start()
+	c.counters.IncStreamRotated()
+	c.updateState()
+	c.log.Info("rotated stream established (make-before-break)", "old_id", oldStream.ID(), "new_id", newID)
+
+	// Schedule future rotation for new stream
+	c.scheduleStreamRotation(ctx, s)
+
+	// Remove old stream from selection pool so subsequent sends pick active streams
+	c.pool.remove(oldStream.ID())
+
+	// Allow brief drain grace period for old stream queues, then close
+	drainGrace := 500 * time.Millisecond
+	if c.cfg.MinRotate < drainGrace {
+		drainGrace = c.cfg.MinRotate / 2
+	}
+	if drainGrace < 10*time.Millisecond {
+		drainGrace = 10 * time.Millisecond
+	}
+
+	c.wg.Add(1)
+	go func() {
+		defer c.wg.Done()
+		oldStream.sendRotateFrame()
+		select {
+		case <-c.closeChan:
+		case <-time.After(drainGrace):
+		}
+		oldStream.CloseForRotation()
+	}()
 }
 
 // Send transmits an L3 packet pinned to a stream based on 5-tuple hash.

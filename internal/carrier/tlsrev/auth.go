@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"time"
 )
@@ -80,10 +81,31 @@ const defaultDecoyResponse = "HTTP/1.1 404 Not Found\r\n" +
 	"</body>\n" +
 	"</html>\n"
 
-// serveDecoy sends a standard benign HTTP response and closes the connection
-// to deflect active scanners and DPI probers.
-func serveDecoy(conn net.Conn) {
+// serveDecoy handles unauthenticated or invalid connections by returning
+// a realistic decoy response (HTTP 404 or proxying to a configured site)
+// so active probing reveals an ordinary web server rather than a tunnel endpoint.
+func serveDecoy(conn net.Conn, decoyAddr string) {
+	defer conn.Close()
+
+	if decoyAddr != "" {
+		decoyConn, err := net.DialTimeout("tcp", decoyAddr, 3*time.Second)
+		if err == nil {
+			defer decoyConn.Close()
+			_ = conn.SetDeadline(time.Time{})
+			done := make(chan struct{}, 2)
+			go func() {
+				_, _ = io.Copy(decoyConn, conn)
+				done <- struct{}{}
+			}()
+			go func() {
+				_, _ = io.Copy(conn, decoyConn)
+				done <- struct{}{}
+			}()
+			<-done
+			return
+		}
+	}
+
 	_ = conn.SetWriteDeadline(time.Now().Add(3 * time.Second))
 	_, _ = conn.Write([]byte(defaultDecoyResponse))
-	_ = conn.Close()
 }
