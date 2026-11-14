@@ -52,7 +52,7 @@ acceptance check passing. Tick the box when done.
 
 ## Phase 2 — health and diagnostics
 
-- [ ] **2.1 health checker.** L0–L3 with hysteresis, events written to the store.
+- [x] **2.1 health checker.** L0–L3 with hysteresis, events written to the store.
   *Check:* netns test: stop the service on kharej → L3 fails, L0–L2 pass, event recorded.
 - [ ] **2.2 reconciler.** Desired vs actual for interfaces, rules, routes, units; fixes drift
   and logs each fix.
