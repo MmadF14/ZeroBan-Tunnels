@@ -40,6 +40,10 @@ type Config struct {
 	KeepaliveInterval time.Duration
 	RateLimitWindow   time.Duration
 	ListenAddr        string // Optional: bind IP override, default "0.0.0.0"
+	HopInterval       time.Duration
+	HopRange          int
+	MaxClockSkew      time.Duration
+	ClockSkewFn       func() (time.Duration, error)
 }
 
 // Carrier implements the encrypted UDP carrier with framing profiles.
@@ -53,7 +57,12 @@ type Carrier struct {
 	sealer  *crypto.Sealer
 	opener  *crypto.Opener
 
-	conn         *net.UDPConn
+	connMu      sync.RWMutex
+	conn        *net.UDPConn
+	prevConn    *net.UDPConn
+	currentSlot atomic.Int64
+	currentPort atomic.Int32
+
 	remoteAddr   *net.UDPAddr
 	remoteAddrMu sync.RWMutex
 
@@ -93,6 +102,14 @@ func New(cfg Config, log *slog.Logger) (*Carrier, error) {
 	}
 	if cfg.RateLimitWindow <= 0 {
 		cfg.RateLimitWindow = defaultRateLimitWindow
+	}
+	if cfg.HopInterval > 0 {
+		if cfg.HopRange <= 0 {
+			cfg.HopRange = DefaultHopRange
+		}
+		if cfg.MaxClockSkew <= 0 {
+			cfg.MaxClockSkew = DefaultMaxClockSkew
+		}
 	}
 
 	if log == nil {
@@ -172,9 +189,17 @@ func (c *Carrier) Start(ctx context.Context) error {
 		listenHost = "0.0.0.0"
 	}
 
+	targetPort := c.cfg.Port
+	if c.cfg.HopInterval > 0 {
+		slot := CurrentHopSlot(time.Now(), c.cfg.HopInterval)
+		c.currentSlot.Store(slot)
+		targetPort = DeriveHopPort(c.cfg.Secret, c.cfg.Port, c.cfg.HopRange, slot)
+	}
+	c.currentPort.Store(int32(targetPort))
+
 	var laddr *net.UDPAddr
 	if c.cfg.Role == config.RoleIran {
-		laddr = &net.UDPAddr{IP: net.ParseIP(listenHost), Port: c.cfg.Port}
+		laddr = &net.UDPAddr{IP: net.ParseIP(listenHost), Port: targetPort}
 	} else {
 		// Kharej listens on an ephemeral or configured port
 		laddr = &net.UDPAddr{IP: net.ParseIP(listenHost), Port: 0}
@@ -187,20 +212,39 @@ func (c *Carrier) Start(ctx context.Context) error {
 	}
 	c.conn = conn
 
+	// If Iran with hopping, also open previous slot port for smooth transition
+	if c.cfg.Role == config.RoleIran && c.cfg.HopInterval > 0 {
+		slot := c.currentSlot.Load()
+		prevPort := DeriveHopPort(c.cfg.Secret, c.cfg.Port, c.cfg.HopRange, slot-1)
+		if prevPort != targetPort {
+			prevLaddr := &net.UDPAddr{IP: net.ParseIP(listenHost), Port: prevPort}
+			if pConn, err := net.ListenUDP("udp", prevLaddr); err == nil {
+				c.prevConn = pConn
+				c.wg.Add(1)
+				go c.recvLoop(pConn)
+			}
+		}
+	}
+
 	if c.cfg.Role == config.RoleKharej {
-		raddr, err := net.ResolveUDPAddr("udp", net.JoinHostPort(c.cfg.IranAddr, fmt.Sprintf("%d", c.cfg.Port)))
+		raddr, err := net.ResolveUDPAddr("udp", net.JoinHostPort(c.cfg.IranAddr, fmt.Sprintf("%d", targetPort)))
 		if err != nil {
 			_ = conn.Close()
 			c.setState(carrier.StateDown)
-			return fmt.Errorf("udpaead: resolve iran addr %s:%d: %w", c.cfg.IranAddr, c.cfg.Port, err)
+			return fmt.Errorf("udpaead: resolve iran addr %s:%d: %w", c.cfg.IranAddr, targetPort, err)
 		}
 		c.remoteAddr = raddr
 	}
 
 	c.wg.Add(3)
-	go c.recvLoop()
+	go c.recvLoop(c.conn)
 	go c.keepaliveLoop()
 	go c.deadPeerLoop()
+
+	if c.cfg.HopInterval > 0 {
+		c.wg.Add(1)
+		go c.hopLoop(ctx)
+	}
 
 	// Kharej sends initial keepalive immediately to establish NAT pinhole
 	// and allow Iran to learn Kharej's address in reverse mode.
@@ -280,13 +324,24 @@ func (c *Carrier) Close() error {
 	c.setState(carrier.StateDown)
 	close(c.closeChan)
 
+	c.connMu.Lock()
 	if c.conn != nil {
 		_ = c.conn.Close()
 	}
+	if c.prevConn != nil {
+		_ = c.prevConn.Close()
+	}
+	c.connMu.Unlock()
 
 	c.wg.Wait()
 	c.rl.FlushAll()
 	return nil
+}
+
+func (c *Carrier) getConn() *net.UDPConn {
+	c.connMu.RLock()
+	defer c.connMu.RUnlock()
+	return c.conn
 }
 
 func (c *Carrier) setState(s carrier.State) {
@@ -338,7 +393,11 @@ func (c *Carrier) transmit(pt []byte, remote *net.UDPAddr) error {
 	ct := c.sealer.SealWithSeq(nil, pt, ad, seq)
 	datagram := append(ad, ct...)
 
-	if _, err := c.conn.WriteToUDP(datagram, remote); err != nil {
+	conn := c.getConn()
+	if conn == nil {
+		return carrier.ErrClosed
+	}
+	if _, err := conn.WriteToUDP(datagram, remote); err != nil {
 		return fmt.Errorf("udp write: %w", err)
 	}
 
@@ -361,7 +420,7 @@ func (c *Carrier) sendKeepalive() error {
 	return c.transmit(pt, remote)
 }
 
-func (c *Carrier) recvLoop() {
+func (c *Carrier) recvLoop(conn *net.UDPConn) {
 	defer c.wg.Done()
 
 	buf := make([]byte, 65535)
@@ -369,9 +428,15 @@ func (c *Carrier) recvLoop() {
 	minLen := hdrSize + 8 + 3 + crypto.Overhead
 
 	for {
-		n, peer, err := c.conn.ReadFromUDP(buf)
+		n, peer, err := conn.ReadFromUDP(buf)
 		if err != nil {
 			if c.closed.Load() {
+				return
+			}
+			c.connMu.RLock()
+			isActive := (conn == c.conn || conn == c.prevConn)
+			c.connMu.RUnlock()
+			if !isActive {
 				return
 			}
 			c.rl.Log(slog.LevelWarn, "udp_read_error", "udp read error", logging.KeyReason, err.Error())
@@ -522,4 +587,137 @@ func randInt(min, max int) int {
 	_, _ = rand.Read(b[:])
 	val := int(binary.BigEndian.Uint16(b[:]))
 	return min + (val % (max - min + 1))
+}
+
+func (c *Carrier) hopLoop(ctx context.Context) {
+	defer c.wg.Done()
+
+	interval := c.cfg.HopInterval
+	if interval <= 0 {
+		return
+	}
+
+	for {
+		now := time.Now()
+		elapsed := now.Sub(time.Unix(0, 0)) % interval
+		remaining := interval - elapsed
+		if remaining <= 0 {
+			remaining = interval
+		}
+
+		timer := time.NewTimer(remaining)
+		select {
+		case <-c.closeChan:
+			timer.Stop()
+			return
+		case <-ctx.Done():
+			timer.Stop()
+			return
+		case <-timer.C:
+			c.doHop()
+		}
+	}
+}
+
+func (c *Carrier) doHop() {
+	if c.closed.Load() {
+		return
+	}
+
+	// 1. Clock skew guard
+	if c.cfg.ClockSkewFn != nil {
+		skew, err := c.cfg.ClockSkewFn()
+		if err != nil {
+			c.rl.Log(slog.LevelWarn, "hop_skew_err", "cannot determine clock skew, skipping hop",
+				logging.KeyReason, err.Error())
+			return
+		}
+		if skew < -c.cfg.MaxClockSkew || skew > c.cfg.MaxClockSkew {
+			c.rl.Log(slog.LevelWarn, "hop_skew_excessive", "clock skew exceeds threshold, port hopping suspended",
+				"skew", skew, "limit", c.cfg.MaxClockSkew)
+			return
+		}
+	}
+
+	newSlot := CurrentHopSlot(time.Now(), c.cfg.HopInterval)
+	if newSlot == c.currentSlot.Load() {
+		return
+	}
+
+	newPort := DeriveHopPort(c.cfg.Secret, c.cfg.Port, c.cfg.HopRange, newSlot)
+	oldPort := int(c.currentPort.Load())
+
+	c.currentSlot.Store(newSlot)
+	if newPort == oldPort {
+		// Port hash mapped to same port in this slot
+		return
+	}
+
+	if c.cfg.Role == config.RoleKharej {
+		newRaddr, err := net.ResolveUDPAddr("udp", net.JoinHostPort(c.cfg.IranAddr, fmt.Sprintf("%d", newPort)))
+		if err != nil {
+			c.rl.Log(slog.LevelWarn, "hop_resolve_fail", "failed to resolve hop port",
+				"port", newPort, logging.KeyReason, err.Error())
+			return
+		}
+
+		c.remoteAddrMu.Lock()
+		c.remoteAddr = newRaddr
+		c.remoteAddrMu.Unlock()
+
+		c.currentPort.Store(int32(newPort))
+		c.counters.IncHopSwitch()
+		c.log.Info("kharej hopped to new port", "slot", newSlot, "old_port", oldPort, "new_port", newPort)
+
+		// Send keepalive to establish connection on new port
+		_ = c.sendKeepalive()
+		return
+	}
+
+	// On Iran (server): listen on new port while retaining previous port for transition grace
+	listenHost := c.cfg.ListenAddr
+	if listenHost == "" {
+		listenHost = "0.0.0.0"
+	}
+
+	newLaddr := &net.UDPAddr{IP: net.ParseIP(listenHost), Port: newPort}
+	newConn, err := net.ListenUDP("udp", newLaddr)
+	if err != nil {
+		c.rl.Log(slog.LevelWarn, "hop_listen_fail", "failed to listen on new hop port",
+			"port", newPort, logging.KeyReason, err.Error())
+		return
+	}
+
+	c.connMu.Lock()
+	oldPrev := c.prevConn
+	c.prevConn = c.conn
+	c.conn = newConn
+	c.connMu.Unlock()
+
+	c.currentPort.Store(int32(newPort))
+	c.counters.IncHopSwitch()
+	c.log.Info("iran listening on new hop port", "slot", newSlot, "old_port", oldPort, "new_port", newPort)
+
+	c.wg.Add(1)
+	go c.recvLoop(newConn)
+
+	// Close oldPrev after transition grace period
+	if oldPrev != nil {
+		grace := c.cfg.HopInterval / 2
+		if grace > 15*time.Second {
+			grace = 15 * time.Second
+		}
+		if grace < 25*time.Millisecond {
+			grace = 25 * time.Millisecond
+		}
+		c.wg.Add(1)
+		go func(toClose *net.UDPConn) {
+			defer c.wg.Done()
+			select {
+			case <-c.closeChan:
+			case <-time.After(grace):
+			}
+			_ = toClose.Close()
+		}(oldPrev)
+	}
 }

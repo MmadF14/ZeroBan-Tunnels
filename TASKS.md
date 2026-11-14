@@ -81,7 +81,7 @@ acceptance check passing. Tick the box when done.
 
 - [x] **4.1 stream rotation** (make-before-break, random 8–25 min) for tls-rev.
 - [x] **4.2 decoy** on failed auth for tls-rev.
-- [ ] **4.3 port hopping** for udp-aead with clock-skew guard.
+- [x] **4.3 port hopping** for udp-aead with clock-skew guard.
 - [ ] **4.4 failover** to backup method/port with deterministic schedule; hourly primary retry.
 - [ ] **4.5 iran address list** on kharej with failover.
 - [ ] **4.5b multi-peer spreading** — several kharej peers per tunnel, source-hash flow

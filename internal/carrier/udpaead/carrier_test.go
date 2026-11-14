@@ -379,3 +379,198 @@ func TestUDPAEAD_DeadPeerDetection(t *testing.T) {
 		t.Fatalf("iran state after link restore want up, got %v", iranCarrier.State())
 	}
 }
+
+func TestPortHop_Derivation(t *testing.T) {
+	basePort := 40000
+	portRange := 20
+
+	// Determinism test
+	p1 := DeriveHopPort(testSecret, basePort, portRange, 100)
+	p2 := DeriveHopPort(testSecret, basePort, portRange, 100)
+	if p1 != p2 {
+		t.Fatalf("DeriveHopPort not deterministic: %d vs %d", p1, p2)
+	}
+
+	// Boundary test
+	for slot := int64(0); slot < 1000; slot++ {
+		p := DeriveHopPort(testSecret, basePort, portRange, slot)
+		if p < basePort || p >= basePort+portRange {
+			t.Fatalf("port %d out of expected range [%d, %d)", p, basePort, basePort+portRange)
+		}
+	}
+
+	// Different secrets produce different sequences
+	secret2 := bytes.Repeat([]byte{0x99}, config.SecretSize)
+	pDiff := DeriveHopPort(secret2, basePort, portRange, 100)
+	if p1 == pDiff {
+		// Try a few slots to ensure distinct mapping
+		different := false
+		for slot := int64(1); slot < 20; slot++ {
+			if DeriveHopPort(testSecret, basePort, portRange, slot) != DeriveHopPort(secret2, basePort, portRange, slot) {
+				different = true
+				break
+			}
+		}
+		if !different {
+			t.Errorf("different secrets produced identical ports")
+		}
+	}
+}
+
+func TestPortHop_LiveTraffic(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	// Pick free base port
+	ln, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	basePort := ln.LocalAddr().(*net.UDPAddr).Port
+	_ = ln.Close()
+
+	hopInterval := 100 * time.Millisecond
+	hopRange := 10
+
+	iranCfg := Config{
+		TunnelName:  "zb-iran",
+		Role:        config.RoleIran,
+		Profile:     ProfilePlain,
+		ListenAddr:  "127.0.0.1",
+		Port:        basePort,
+		Secret:      testSecret,
+		HopInterval: hopInterval,
+		HopRange:    hopRange,
+	}
+
+	iran, err := New(iranCfg, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := iran.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer iran.Close()
+
+	kharejCfg := Config{
+		TunnelName:  "zb-kharej",
+		Role:        config.RoleKharej,
+		Profile:     ProfilePlain,
+		ListenAddr:  "127.0.0.1",
+		IranAddr:    "127.0.0.1",
+		Port:        basePort,
+		Secret:      testSecret,
+		HopInterval: hopInterval,
+		HopRange:    hopRange,
+	}
+
+	kharej, err := New(kharejCfg, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := kharej.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer kharej.Close()
+
+	// Send traffic before hop
+	pkt1 := []byte("hello-before-hop")
+	if err := kharej.Send(pkt1); err != nil {
+		t.Fatalf("send before hop failed: %v", err)
+	}
+	buf := make([]byte, 1024)
+	n, err := iran.Recv(buf)
+	if err != nil || string(buf[:n]) != string(pkt1) {
+		t.Fatalf("recv before hop failed: n=%d, err=%v, data=%q", n, err, string(buf[:n]))
+	}
+
+	// Wait for slot to transition and hop to happen
+	var hopped bool
+	for i := 0; i < 30; i++ {
+		time.Sleep(30 * time.Millisecond)
+		if kharej.Counters().HopSwitch >= 1 {
+			hopped = true
+			break
+		}
+	}
+	if !hopped {
+		t.Fatalf("kharej did not perform port hop in time: %d", kharej.Counters().HopSwitch)
+	}
+
+	// Send traffic during/after hop
+	pkt2 := []byte("hello-after-hop")
+	if err := kharej.Send(pkt2); err != nil {
+		t.Fatalf("send after hop failed: %v", err)
+	}
+	n, err = iran.Recv(buf)
+	if err != nil || string(buf[:n]) != string(pkt2) {
+		t.Fatalf("recv after hop failed: n=%d, err=%v, data=%q", n, err, string(buf[:n]))
+	}
+
+	// Verify both sides switched
+	if kharej.Counters().HopSwitch == 0 || iran.Counters().HopSwitch == 0 {
+		t.Errorf("expected HopSwitch > 0 on both sides, got kharej=%d, iran=%d",
+			kharej.Counters().HopSwitch, iran.Counters().HopSwitch)
+	}
+}
+
+func TestPortHop_ClockSkewGuard(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	ln, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	basePort := ln.LocalAddr().(*net.UDPAddr).Port
+	_ = ln.Close()
+
+	var currentSkew time.Duration = 3 * time.Second // Exceeds 2s guard!
+
+	kharejCfg := Config{
+		TunnelName:   "zb-kharej",
+		Role:         config.RoleKharej,
+		Profile:      ProfilePlain,
+		ListenAddr:   "127.0.0.1",
+		IranAddr:     "127.0.0.1",
+		Port:         basePort,
+		Secret:       testSecret,
+		HopInterval:  50 * time.Millisecond,
+		HopRange:     10,
+		MaxClockSkew: 2 * time.Second,
+		ClockSkewFn: func() (time.Duration, error) {
+			return currentSkew, nil
+		},
+	}
+
+	kharej, err := New(kharejCfg, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := kharej.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer kharej.Close()
+
+	// Wait 150ms with excessive clock skew: hop should be guarded / suspended!
+	time.Sleep(150 * time.Millisecond)
+	if kharej.Counters().HopSwitch != 0 {
+		t.Fatalf("expected HopSwitch == 0 due to excessive clock skew (3s > 2s), got %d", kharej.Counters().HopSwitch)
+	}
+
+	// Now fix clock skew to 500ms (within 2s limit)
+	currentSkew = 500 * time.Millisecond
+
+	// Wait for hop to resume
+	var resumed bool
+	for i := 0; i < 20; i++ {
+		time.Sleep(30 * time.Millisecond)
+		if kharej.Counters().HopSwitch >= 1 {
+			resumed = true
+			break
+		}
+	}
+	if !resumed {
+		t.Fatalf("expected port hopping to resume once clock skew normalized, got %d", kharej.Counters().HopSwitch)
+	}
+}
