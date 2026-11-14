@@ -16,6 +16,7 @@ type Backend interface {
 	Apply(ctx context.Context, cfg Config) error
 	Teardown(ctx context.Context, cfg Config) error
 	Stats(ctx context.Context, cfg Config) (map[int64]Accounting, error)
+	CheckDrift(ctx context.Context, cfg Config) (bool, error)
 }
 
 // New returns a new Manager using the best available backend.
@@ -36,4 +37,9 @@ func (m *Manager) Teardown(ctx context.Context, cfg Config) error {
 // Stats returns per-forward accounting statistics.
 func (m *Manager) Stats(ctx context.Context, cfg Config) (map[int64]Accounting, error) {
 	return m.backend.Stats(ctx, cfg)
+}
+
+// CheckDrift returns true if any configured rule or policy routing entry is missing.
+func (m *Manager) CheckDrift(ctx context.Context, cfg Config) (bool, error) {
+	return m.backend.CheckDrift(ctx, cfg)
 }

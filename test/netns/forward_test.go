@@ -3,8 +3,8 @@
 package netns
 
 import (
+	"bytes"
 	"context"
-	"fmt"
 	"io"
 	"net"
 	"net/http"

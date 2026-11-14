@@ -4,6 +4,7 @@ package forward
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -44,6 +45,9 @@ func (b *iptablesBackend) Apply(ctx context.Context, cfg Config) error {
 
 		// 3. Forwards: DNAT and optional SNAT
 		for _, f := range cfg.Forwards {
+			if !f.Enabled {
+				continue
+			}
 			proto := string(f.Proto)
 			dest := fmt.Sprintf("%s:%d", cfg.KharejIP.String(), f.DestPort)
 
@@ -132,6 +136,82 @@ func (b *iptablesBackend) Stats(ctx context.Context, cfg Config) (map[int64]Acco
 	}
 
 	return stats, nil
+}
+
+func (b *iptablesBackend) CheckDrift(ctx context.Context, cfg Config) (bool, error) {
+	iface := cfg.IfaceName()
+
+	if cfg.Role == config.RoleIran {
+		checks := [][]string{
+			{"-t", "filter", "-C", "FORWARD", "-j", "ZB-FORWARD"},
+			{"-t", "mangle", "-C", "FORWARD", "-j", "ZB-FORWARD"},
+			{"-t", "nat", "-C", "PREROUTING", "-j", "ZB-PREROUTING"},
+			{"-t", "nat", "-C", "POSTROUTING", "-j", "ZB-POSTROUTING"},
+			{"-t", "filter", "-C", "ZB-FORWARD", "-o", iface, "-j", "ACCEPT"},
+			{"-t", "filter", "-C", "ZB-FORWARD", "-i", iface, "-j", "ACCEPT"},
+			{"-t", "mangle", "-C", "ZB-FORWARD", "-o", iface, "-p", "tcp", "--tcp-flags", "SYN,RST", "SYN", "-j", "TCPMSS", "--clamp-mss-to-pmtu"},
+		}
+		for _, args := range checks {
+			if err := b.run(ctx, args...); err != nil {
+				var exitErr *sysutil.ExitError
+				if errors.As(err, &exitErr) {
+					return true, nil
+				}
+				return false, err
+			}
+		}
+
+		for _, f := range cfg.Forwards {
+			if !f.Enabled {
+				continue
+			}
+			proto := string(f.Proto)
+			dest := fmt.Sprintf("%s:%d", cfg.KharejIP.String(), f.DestPort)
+
+			if err := b.run(ctx, "-t", "nat", "-C", "ZB-PREROUTING", "-p", proto, "--dport", strconv.Itoa(f.PublicPort), "-j", "DNAT", "--to-destination", dest); err != nil {
+				var exitErr *sysutil.ExitError
+				if errors.As(err, &exitErr) {
+					return true, nil
+				}
+				return false, err
+			}
+
+			if f.Mode == config.ModeSNAT {
+				if err := b.run(ctx, "-t", "nat", "-C", "ZB-POSTROUTING", "-o", iface, "-p", proto, "-d", cfg.KharejIP.String(), "--dport", strconv.Itoa(f.DestPort), "-j", "SNAT", "--to-source", cfg.IranIP.String()); err != nil {
+					var exitErr *sysutil.ExitError
+					if errors.As(err, &exitErr) {
+						return true, nil
+					}
+					return false, err
+				}
+			}
+		}
+
+		return false, nil
+	}
+
+	// RoleKharej
+	markHex := fmt.Sprintf("0x%x", cfg.Mark)
+	kharejChecks := [][]string{
+		{"-t", "mangle", "-C", "PREROUTING", "-j", "ZB-PREROUTING"},
+		{"-t", "mangle", "-C", "OUTPUT", "-j", "ZB-OUTPUT"},
+		{"-t", "filter", "-C", "FORWARD", "-j", "ZB-FORWARD"},
+		{"-t", "mangle", "-C", "ZB-PREROUTING", "-i", iface, "-m", "conntrack", "--ctstate", "NEW", "-j", "CONNMARK", "--set-mark", markHex},
+		{"-t", "mangle", "-C", "ZB-OUTPUT", "-m", "connmark", "--mark", markHex, "-j", "CONNMARK", "--restore-mark"},
+		{"-t", "filter", "-C", "ZB-FORWARD", "-o", iface, "-j", "ACCEPT"},
+		{"-t", "filter", "-C", "ZB-FORWARD", "-i", iface, "-j", "ACCEPT"},
+	}
+	for _, args := range kharejChecks {
+		if err := b.run(ctx, args...); err != nil {
+			var exitErr *sysutil.ExitError
+			if errors.As(err, &exitErr) {
+				return true, nil
+			}
+			return false, err
+		}
+	}
+
+	return checkPolicyRoutingDrift(cfg)
 }
 
 func (b *iptablesBackend) initChains(ctx context.Context) error {

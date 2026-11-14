@@ -25,3 +25,7 @@ func (m *Manager) Teardown(ctx context.Context, cfg Config) error {
 func (m *Manager) Stats(ctx context.Context, cfg Config) (map[int64]Accounting, error) {
 	return nil, ErrUnsupported
 }
+
+func (m *Manager) CheckDrift(ctx context.Context, cfg Config) (bool, error) {
+	return false, ErrUnsupported
+}

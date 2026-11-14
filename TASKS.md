@@ -54,7 +54,7 @@ acceptance check passing. Tick the box when done.
 
 - [x] **2.1 health checker.** L0–L3 with hysteresis, events written to the store.
   *Check:* netns test: stop the service on kharej → L3 fails, L0–L2 pass, event recorded.
-- [ ] **2.2 reconciler.** Desired vs actual for interfaces, rules, routes, units; fixes drift
+- [x] **2.2 reconciler.** Desired vs actual for interfaces, rules, routes, units; fixes drift
   and logs each fix.
   *Check:* delete a DNAT rule by hand → restored within 30 s with a log line.
 - [ ] **2.3 control channel.** Small authenticated API between the two agents over the tunnel

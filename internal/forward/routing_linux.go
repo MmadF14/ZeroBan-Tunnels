@@ -87,6 +87,45 @@ func teardownPolicyRouting(cfg Config) error {
 	return nil
 }
 
+// checkPolicyRoutingDrift checks if the rule and route in tableID are present.
+func checkPolicyRoutingDrift(cfg Config) (bool, error) {
+	rules, err := netlink.RuleList(netlink.FAMILY_V4)
+	if err != nil {
+		return false, err
+	}
+	var ruleFound bool
+	for _, r := range rules {
+		if r.Mark == cfg.Mark && r.Table == cfg.TableID {
+			ruleFound = true
+			break
+		}
+	}
+	if !ruleFound {
+		return true, nil
+	}
+
+	link, err := netlink.LinkByName(cfg.IfaceName())
+	if err != nil {
+		return true, nil
+	}
+
+	routes, err := netlink.RouteListFiltered(netlink.FAMILY_V4, &netlink.Route{
+		Table: cfg.TableID,
+	}, netlink.RT_FILTER_TABLE)
+	if err != nil || len(routes) == 0 {
+		return true, nil
+	}
+
+	var defaultFound bool
+	for _, rt := range routes {
+		if rt.LinkIndex == link.Attrs().Index && rt.Dst == nil {
+			defaultFound = true
+			break
+		}
+	}
+	return !defaultFound, nil
+}
+
 func setRPFilter(iface string, val int) error {
 	paths := []string{
 		fmt.Sprintf("/proc/sys/net/ipv4/conf/%s/rp_filter", iface),
