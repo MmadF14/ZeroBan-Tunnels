@@ -2,6 +2,8 @@ package main
 
 import (
 	"bytes"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -88,6 +90,45 @@ func TestRunPairSuccess(t *testing.T) {
 
 	if !strings.Contains(stdout.String(), `Successfully paired tunnel "t1"`) {
 		t.Errorf("stdout = %q, want it to contain success message", stdout.String())
+	}
+}
+
+func TestRunBackupAndRestoreCLI(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("ZEROBAN_DIR", dir)
+	t.Setenv("ZEROBAN_DB", filepath.Join(dir, "zeroban.db"))
+
+	// Create dummy DB and cert
+	_ = os.WriteFile(filepath.Join(dir, "zeroban.db"), []byte("db-data"), 0600)
+	_ = os.WriteFile(filepath.Join(dir, "panel.crt"), []byte("cert-data"), 0600)
+
+	backupFile := filepath.Join(dir, "backup.tar.gz")
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"backup", backupFile}, &stdout, &stderr)
+	if code != exitOK {
+		t.Fatalf("backup failed: %d, stderr: %s", code, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "Backup successfully created") {
+		t.Errorf("expected success message, got: %s", stdout.String())
+	}
+
+	// Delete DB and restore
+	_ = os.Remove(filepath.Join(dir, "zeroban.db"))
+
+	stdout.Reset()
+	stderr.Reset()
+	code = run([]string{"restore", backupFile}, &stdout, &stderr)
+	if code != exitOK {
+		t.Fatalf("restore failed: %d, stderr: %s", code, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "Restore successfully completed") {
+		t.Errorf("expected restore success, got: %s", stdout.String())
+	}
+
+	// Verify restored file
+	content, err := os.ReadFile(filepath.Join(dir, "zeroban.db"))
+	if err != nil || string(content) != "db-data" {
+		t.Errorf("restored db mismatch: %v, got %s", err, string(content))
 	}
 }
 

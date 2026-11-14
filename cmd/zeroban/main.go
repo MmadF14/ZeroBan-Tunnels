@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/MmadF14/zeroban-tunnels/internal/agent"
+	"github.com/MmadF14/zeroban-tunnels/internal/backup"
 	"github.com/MmadF14/zeroban-tunnels/internal/config"
 	"github.com/MmadF14/zeroban-tunnels/internal/forward"
 	"github.com/MmadF14/zeroban-tunnels/internal/pairing"
@@ -39,6 +40,8 @@ commands:
   serve          run the web panel and control agent
   engine <name>  run the data plane for one tunnel
   pair <link>    pair this server with a zb:// link (kharej role)
+  backup [file]  create a tar.gz backup of database and certificates
+  restore <file> restore database and certificates from a tar.gz archive
   version        print the version
 `
 
@@ -77,6 +80,19 @@ func run(args []string, stdout, stderr io.Writer) int {
 			return usageError(stderr, "pair needs exactly one zb:// link")
 		}
 		return report(stderr, cmd, runPair(rest[0], stdout))
+	case "backup":
+		outPath := ""
+		if len(rest) == 1 {
+			outPath = rest[0]
+		} else if len(rest) > 1 {
+			return usageError(stderr, "backup accepts at most one output filename")
+		}
+		return report(stderr, cmd, runBackup(outPath, stdout))
+	case "restore":
+		if len(rest) != 1 || rest[0] == "" {
+			return usageError(stderr, "restore needs exactly one archive filename")
+		}
+		return report(stderr, cmd, runRestore(rest[0], stdout))
 	case "help", "-h", "--help":
 		fmt.Fprint(stdout, usage)
 		return exitOK
@@ -247,5 +263,65 @@ func runPair(linkStr string, stdout io.Writer) error {
 
 	fmt.Fprintf(stdout, "Successfully paired tunnel %q (method: %s, iran: %s:%d, subnet: %s)\n",
 		link.Name, link.Method, link.IranAddr, link.Port, link.Subnet)
+	return nil
+}
+
+func runBackup(outPath string, stdout io.Writer) error {
+	cfg := backup.DefaultConfig()
+	if outPath == "" {
+		outPath = fmt.Sprintf("zeroban-backup-%s.tar.gz", time.Now().Format("20060102-150405"))
+	}
+	f, err := os.OpenFile(outPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0600)
+	if err != nil {
+		return fmt.Errorf("create backup file: %w", err)
+	}
+	defer f.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	manifest, err := backup.Create(ctx, f, cfg)
+	if err != nil {
+		_ = os.Remove(outPath)
+		return fmt.Errorf("backup failed: %w", err)
+	}
+
+	fmt.Fprintf(stdout, "Backup successfully created: %s (%d files)\n", outPath, len(manifest.Files))
+	for file, hash := range manifest.Files {
+		h := hash
+		if len(h) > 12 {
+			h = h[:12]
+		}
+		fmt.Fprintf(stdout, "  - %s (sha256: %s...)\n", file, h)
+	}
+	return nil
+}
+
+func runRestore(archivePath string, stdout io.Writer) error {
+	f, err := os.Open(archivePath)
+	if err != nil {
+		return fmt.Errorf("open archive %s: %w", archivePath, err)
+	}
+	defer f.Close()
+
+	cfg := backup.DefaultConfig()
+	targetDir := cfg.BaseDir
+	if targetDir == "" {
+		targetDir = "/etc/zeroban"
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	manifest, err := backup.Restore(ctx, f, targetDir)
+	if err != nil {
+		return fmt.Errorf("restore failed: %w", err)
+	}
+
+	fmt.Fprintf(stdout, "Restore successfully completed to %s (%d files verified)\n", targetDir, len(manifest.Files))
+	for file := range manifest.Files {
+		fmt.Fprintf(stdout, "  - %s restored\n", file)
+	}
+	fmt.Fprintln(stdout, "Please restart zeroban service: systemctl restart zeroban")
 	return nil
 }

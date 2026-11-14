@@ -19,6 +19,7 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 
 	"github.com/MmadF14/zeroban-tunnels/internal/agent"
+	"github.com/MmadF14/zeroban-tunnels/internal/backup"
 	"github.com/MmadF14/zeroban-tunnels/internal/config"
 	"github.com/MmadF14/zeroban-tunnels/internal/diag"
 	"github.com/MmadF14/zeroban-tunnels/internal/forward"
@@ -154,6 +155,10 @@ func (s *Server) setupRoutes() {
 			pr.Put("/api/settings", s.handleUpdateSetting)
 			pr.Put("/api/settings/password", s.handleUpdatePassword)
 			pr.Post("/api/settings/test-alert", s.handleTestAlert)
+
+			// Backup & Restore
+			pr.Get("/api/backup", s.handleDownloadBackup)
+			pr.Post("/api/restore", s.handleUploadRestore)
 
 			// Preview / Apply / Verify
 			pr.Post("/api/preview", s.handlePreview)
@@ -945,6 +950,53 @@ func (s *Server) handleTestAlert(w http.ResponseWriter, r *http.Request) {
 	s.writeJSON(w, http.StatusOK, map[string]string{
 		"status":  "ok",
 		"message": "Test alert sent successfully",
+	})
+}
+
+// --- Backup & Restore Handlers ---
+
+func (s *Server) handleDownloadBackup(w http.ResponseWriter, r *http.Request) {
+	filename := fmt.Sprintf("zeroban-backup-%s.tar.gz", time.Now().Format("20060102-150405"))
+	w.Header().Set("Content-Type", "application/gzip")
+	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", filename))
+
+	cfg := backup.DefaultConfig()
+	if _, err := backup.Create(r.Context(), w, cfg); err != nil {
+		s.logger.Error("failed to create backup archive", slog.String("err", err.Error()))
+	}
+}
+
+func (s *Server) handleUploadRestore(w http.ResponseWriter, r *http.Request) {
+	var reader io.Reader
+
+	if strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/form-data") {
+		file, _, err := r.FormFile("backup")
+		if err != nil {
+			s.writeError(w, http.StatusBadRequest, "failed to read backup file from form")
+			return
+		}
+		defer file.Close()
+		reader = file
+	} else {
+		reader = r.Body
+	}
+
+	cfg := backup.DefaultConfig()
+	targetDir := cfg.BaseDir
+	if targetDir == "" {
+		targetDir = "/etc/zeroban"
+	}
+
+	manifest, err := backup.Restore(r.Context(), reader, targetDir)
+	if err != nil {
+		s.writeError(w, http.StatusBadRequest, fmt.Sprintf("restore failed: %v", err))
+		return
+	}
+
+	s.writeJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"message": fmt.Sprintf("Restore successful: %d files verified", len(manifest.Files)),
+		"files":   manifest.Files,
 	})
 }
 

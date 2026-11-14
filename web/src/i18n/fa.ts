@@ -91,6 +91,13 @@ export const fa = {
   enableTelegram: 'فعال‌سازی ارسال اعلان به تلگرام',
   sendTestAlert: 'ارسال پیام تستی',
   testAlertSent: 'پیام تستی با موفقیت ارسال شد!',
+  backupRestore: 'پشتیبان‌گیری و بازیابی (Backup & Restore)',
+  backupDesc: 'دریافت نسخه پشتیبان فشرده شامل دیتابیس تنظیمات، تانل‌ها و گواهی‌های امنیتی TLS، و بازیابی با اعتبارسنجی جامع چک‌سام.',
+  downloadBackup: 'دانلود فایل پشتیبان (.tar.gz)',
+  restoreBackup: 'بازیابی از فایل پشتیبان',
+  selectBackupFile: 'انتخاب فایل پشتیبان...',
+  restoring: 'در حال بازیابی اطلاعات...',
+  restoreSuccess: 'اطلاعات با موفقیت بازیابی شدند!',
   save: 'ذخیره تغییرات',
   cancel: 'انصراف',
 };

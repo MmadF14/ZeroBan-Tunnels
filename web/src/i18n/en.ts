@@ -91,6 +91,13 @@ export const en = {
   enableTelegram: 'Enable Telegram Notifications',
   sendTestAlert: 'Send Test Alert',
   testAlertSent: 'Test alert sent successfully!',
+  backupRestore: 'Backup & Restore',
+  backupDesc: 'Export a compressed tar.gz bundle containing the SQLite database, tunnels, and TLS certificates, or restore with cryptographic integrity verification.',
+  downloadBackup: 'Download Backup Bundle (.tar.gz)',
+  restoreBackup: 'Restore from Backup',
+  selectBackupFile: 'Select Backup Archive...',
+  restoring: 'Restoring backup...',
+  restoreSuccess: 'Backup restored successfully!',
   save: 'Save Changes',
   cancel: 'Cancel',
 };

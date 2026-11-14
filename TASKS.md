@@ -90,7 +90,7 @@ acceptance check passing. Tick the box when done.
   go only to B.
 - [x] **4.6 soak test** runner + results page.
 - [x] **4.7 Telegram alerts** (relay through peer when Telegram unreachable).
-- [ ] **4.8 backup/restore** of the DB and certs.
+- [x] **4.8 backup/restore** of the DB and certs.
 
 ## Phase 5 — extras
 - [ ] WireGuard method · inner GRE/VXLAN over a carrier · more udp profiles · FEC ·

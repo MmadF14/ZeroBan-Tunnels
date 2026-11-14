@@ -209,6 +209,47 @@ class ApiClient {
     });
   }
 
+  // Backup & Restore
+  async downloadBackup(): Promise<Blob> {
+    const url = `${this.baseUrl}/api/backup`;
+    const headers = new Headers();
+    const token = localStorage.getItem('zb_token');
+    if (token) {
+      headers.set('Authorization', `Bearer ${token}`);
+    }
+    const res = await fetch(url, { headers, credentials: 'same-origin' });
+    if (!res.ok) throw new Error('Download backup failed');
+    return res.blob();
+  }
+
+  async restoreBackup(file: File): Promise<{ success: boolean; message: string }> {
+    const url = `${this.baseUrl}/api/restore`;
+    const formData = new FormData();
+    formData.append('backup', file);
+
+    const headers = new Headers();
+    const token = localStorage.getItem('zb_token');
+    if (token) {
+      headers.set('Authorization', `Bearer ${token}`);
+    }
+
+    const res = await fetch(url, {
+      method: 'POST',
+      headers,
+      body: formData,
+      credentials: 'same-origin',
+    });
+    if (!res.ok) {
+      let errMsg = 'Restore failed';
+      try {
+        const json = await res.json();
+        if (json.error) errMsg = json.error;
+      } catch {}
+      throw new Error(errMsg);
+    }
+    return res.json();
+  }
+
   async updatePassword(oldPassword: string, newPassword: string) {
     return this.request('/api/settings/password', {
       method: 'PUT',

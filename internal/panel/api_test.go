@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -99,6 +100,8 @@ func TestAuthRequiredOnEveryRoute(t *testing.T) {
 		{http.MethodPut, "/api/settings"},
 		{http.MethodPut, "/api/settings/password"},
 		{http.MethodPost, "/api/settings/test-alert"},
+		{http.MethodGet, "/api/backup"},
+		{http.MethodPost, "/api/restore"},
 		{http.MethodPost, "/api/preview"},
 		{http.MethodPost, "/api/apply"},
 		{http.MethodPost, "/api/verify"},
@@ -536,5 +539,45 @@ func TestAlertAPI(t *testing.T) {
 	rec = authReq(http.MethodPost, "/api/settings/test-alert", nil)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected 200 for test alert when enabled, got %d: %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestBackupAndRestoreAPI(t *testing.T) {
+	srv, _ := setupTestServer(t, "")
+	router := srv.Router()
+
+	session, err := srv.sessionMgr.CreateSession("admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	authReq := func(method, path string, body io.Reader, contentType string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, path, body)
+		req.Header.Set("Authorization", "Bearer "+session.Token)
+		if contentType != "" {
+			req.Header.Set("Content-Type", contentType)
+		}
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		return rec
+	}
+
+	// 1. Download Backup
+	rec := authReq(http.MethodGet, "/api/backup", nil, "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 for backup download, got %d", rec.Code)
+	}
+	if rec.Header().Get("Content-Type") != "application/gzip" {
+		t.Errorf("expected application/gzip, got %s", rec.Header().Get("Content-Type"))
+	}
+	backupData := rec.Body.Bytes()
+	if len(backupData) == 0 {
+		t.Fatal("backup archive empty")
+	}
+
+	// 2. Restore Backup
+	rec = authReq(http.MethodPost, "/api/restore", bytes.NewReader(backupData), "application/gzip")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 for restore, got %d: %s", rec.Code, rec.Body.String())
 	}
 }

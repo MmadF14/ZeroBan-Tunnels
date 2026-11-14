@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useLanguage } from '../context/LanguageContext';
 import { api } from '../api/client';
-import { Settings, Lock, Languages, Check, ShieldCheck, Send, Bell } from 'lucide-react';
+import { Settings, Lock, Languages, Check, ShieldCheck, Send, Bell, Download, Upload, Archive } from 'lucide-react';
 
 export const SettingsPage: React.FC = () => {
   const { t, lang, setLang } = useLanguage();
@@ -20,6 +20,12 @@ export const SettingsPage: React.FC = () => {
   const [tgTesting, setTgTesting] = useState(false);
   const [tgMessage, setTgMessage] = useState('');
   const [tgError, setTgError] = useState('');
+
+  // Backup states
+  const [downloadingBackup, setDownloadingBackup] = useState(false);
+  const [restoringBackup, setRestoringBackup] = useState(false);
+  const [backupMessage, setBackupMessage] = useState('');
+  const [backupError, setBackupError] = useState('');
 
   useEffect(() => {
     api.getSettings().then((s) => {
@@ -79,6 +85,51 @@ export const SettingsPage: React.FC = () => {
       setTgError(err.message || 'خطا در ارسال پیام تستی');
     } finally {
       setTgTesting(false);
+    }
+  };
+
+  const handleDownloadBackup = async () => {
+    setDownloadingBackup(true);
+    setBackupError('');
+    setBackupMessage('');
+    try {
+      const blob = await api.downloadBackup();
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `zeroban-backup-${new Date().toISOString().replace(/[:.]/g, '-')}.tar.gz`;
+      document.body.appendChild(a);
+      a.click();
+      window.URL.revokeObjectURL(url);
+      document.body.removeChild(a);
+      setBackupMessage('فایل پشتیبان با موفقیت دانلود شد.');
+    } catch (err: any) {
+      setBackupError(err.message || 'خطا در دانلود فایل پشتیبان');
+    } finally {
+      setDownloadingBackup(false);
+    }
+  };
+
+  const handleRestoreBackup = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    if (!confirm('آیا از بازگردانی اطلاعات و گواهی‌ها اطمینان دارید؟ اطلاعات فعلی با فایل پشتیبان جایگزین خواهند شد.')) {
+      e.target.value = '';
+      return;
+    }
+
+    setRestoringBackup(true);
+    setBackupError('');
+    setBackupMessage('');
+    try {
+      const res = await api.restoreBackup(file);
+      setBackupMessage(res.message || t.restoreSuccess);
+    } catch (err: any) {
+      setBackupError(err.message || 'خطا در بازیابی اطلاعات');
+    } finally {
+      setRestoringBackup(false);
+      e.target.value = '';
     }
   };
 
@@ -249,6 +300,44 @@ export const SettingsPage: React.FC = () => {
             </button>
           </div>
         </form>
+      </div>
+
+      {/* Backup & Restore Card */}
+      <div className="glass-panel p-6 rounded-2xl space-y-4">
+        <h3 className="text-base font-bold text-slate-100 flex items-center gap-2">
+          <Archive className="w-4 h-4 text-emerald-400" />
+          <span>{t.backupRestore}</span>
+        </h3>
+        <p className="text-xs text-slate-400">
+          {t.backupDesc}
+        </p>
+
+        {backupError && <p className="text-xs text-rose-400">{backupError}</p>}
+        {backupMessage && <p className="text-xs text-emerald-400">{backupMessage}</p>}
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+          <button
+            type="button"
+            onClick={handleDownloadBackup}
+            disabled={downloadingBackup}
+            className="p-3.5 rounded-xl bg-dark-surface hover:bg-dark-card border border-dark-border disabled:opacity-50 text-slate-200 font-semibold text-xs flex items-center justify-center gap-2 transition-all"
+          >
+            <Download className="w-4 h-4 text-emerald-400" />
+            <span>{downloadingBackup ? 'در حال آماده‌سازی...' : t.downloadBackup}</span>
+          </button>
+
+          <label className="p-3.5 rounded-xl bg-dark-surface hover:bg-dark-card border border-dark-border cursor-pointer text-slate-200 font-semibold text-xs flex items-center justify-center gap-2 transition-all">
+            <Upload className="w-4 h-4 text-cyan-400" />
+            <span>{restoringBackup ? t.restoring : t.restoreBackup}</span>
+            <input
+              type="file"
+              accept=".tar.gz,application/gzip"
+              disabled={restoringBackup}
+              onChange={handleRestoreBackup}
+              className="hidden"
+            />
+          </label>
+        </div>
       </div>
 
       {/* About Box */}
