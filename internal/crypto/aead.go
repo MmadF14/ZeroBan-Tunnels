@@ -100,19 +100,33 @@ type Sealer struct {
 // NewSealer returns a Sealer whose first packet has sequence 0.
 func NewSealer(aead cipher.AEAD) *Sealer { return &Sealer{aead: aead} }
 
-// Seal appends the ciphertext of plaintext to dst and returns it with the
-// packet's sequence number, which the carrier must send alongside.
-func (s *Sealer) Seal(dst, plaintext, ad []byte) (uint64, []byte, error) {
+// NextSeq reserves and returns the next sequence number.
+func (s *Sealer) NextSeq() (uint64, error) {
 	for {
 		seq := s.next.Load()
 		if seq == math.MaxUint64 {
-			return 0, dst, ErrSeqExhausted
+			return 0, ErrSeqExhausted
 		}
 		if s.next.CompareAndSwap(seq, seq+1) {
-			n := nonce(seq)
-			return seq, s.aead.Seal(dst, n[:], plaintext, ad), nil
+			return seq, nil
 		}
 	}
+}
+
+// SealWithSeq appends the ciphertext of plaintext using sequence seq and ad to dst.
+func (s *Sealer) SealWithSeq(dst, plaintext, ad []byte, seq uint64) []byte {
+	n := nonce(seq)
+	return s.aead.Seal(dst, n[:], plaintext, ad)
+}
+
+// Seal appends the ciphertext of plaintext to dst and returns it with the
+// packet's sequence number, which the carrier must send alongside.
+func (s *Sealer) Seal(dst, plaintext, ad []byte) (uint64, []byte, error) {
+	seq, err := s.NextSeq()
+	if err != nil {
+		return 0, dst, err
+	}
+	return seq, s.SealWithSeq(dst, plaintext, ad, seq), nil
 }
 
 // Opener authenticates and decrypts incoming packets, rejecting replays.

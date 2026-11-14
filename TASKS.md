@@ -33,7 +33,7 @@ acceptance check passing. Tick the box when done.
 - [x] **1.3 carrier interface + engine.** `Carrier` interface (Start, Send, Recv, State,
   Counters). Engine pumps TUN <-> carrier, owns counters, exits non-zero on fatal error.
   *Check:* engine test with an in-memory loopback carrier.
-- [ ] **1.4 udp-aead.** Framing profiles `plain` + `quic`, padding, keepalive, dead-peer
+- [x] **1.4 udp-aead.** Framing profiles `plain` + `quic`, padding, keepalive, dead-peer
   detection, reverse mode (iran learns kharej address), all drop reasons counted.
   *Check:* netns test: ping + iperf through tunnel; drop the link 30 s → state `down`;
   restore → `up` without restarting the engine.
