@@ -37,7 +37,7 @@ acceptance check passing. Tick the box when done.
   detection, reverse mode (iran learns kharej address), all drop reasons counted.
   *Check:* netns test: ping + iperf through tunnel; drop the link 30 s → state `down`;
   restore → `up` without restarting the engine.
-- [ ] **1.5 tls-rev.** uTLS client (kharej) / crypto/tls server (iran), auth frame, pool of N
+- [x] **1.5 tls-rev.** uTLS client (kharej) / crypto/tls server (iran), auth frame, pool of N
   streams, flow pinning by 5-tuple hash, per-stream echo liveness (5 s / 15 s), redial with
   backoff, stuck-send-queue detection.
   *Check:* netns test: blackhole one stream's TCP flow (iptables DROP on its port) → stream
