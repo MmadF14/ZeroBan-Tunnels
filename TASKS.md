@@ -60,7 +60,7 @@ acceptance check passing. Tick the box when done.
 - [x] **2.3 control channel.** Small authenticated API between the two agents over the tunnel
   (peer agent port on tunnel IP): ping, clock, counters, ban-check request.
   *Check:* unit + netns tests.
-- [ ] **2.4 diagnostics.** PMTU search, traceroute, TCP check, clock skew, ban detector
+- [x] **2.4 diagnostics.** PMTU search, traceroute, TCP check, clock skew, ban detector
   (scan INPUT/nft for rules matching the iran tunnel IP), rule check, conntrack count/max.
   *Check:* netns test: add `iptables -I INPUT -s 10.88.1.1 -p tcp -j REJECT` on kharej →
   ban detector reports it.
