@@ -4,6 +4,7 @@ package forward
 
 import (
 	"context"
+	"net/netip"
 )
 
 // Manager coordinates firewall rules, policy routing, and accounting for tunnels.
@@ -27,5 +28,13 @@ func (m *Manager) Stats(ctx context.Context, cfg Config) (map[int64]Accounting, 
 }
 
 func (m *Manager) CheckDrift(ctx context.Context, cfg Config) (bool, error) {
+	return false, ErrUnsupported
+}
+
+func (m *Manager) PeerBytes(ctx context.Context, peerIP netip.Addr) (uint64, error) {
+	return 0, ErrUnsupported
+}
+
+func (m *Manager) CheckBudgets(ctx context.Context, cfg *Config) (bool, error) {
 	return false, ErrUnsupported
 }

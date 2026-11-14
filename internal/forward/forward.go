@@ -24,6 +24,17 @@ type Accounting struct {
 	Bytes   uint64 `json:"bytes"`
 }
 
+// PeerConfig represents a Kharej destination peer for multi-peer spreading.
+type PeerConfig struct {
+	ID          int64      `json:"id"`
+	Name        string     `json:"name"`
+	IP          netip.Addr `json:"ip"`
+	Port        int        `json:"port"`
+	DailyBudget uint64     `json:"daily_budget"` // 0 = unlimited bytes
+	UsedBytes   uint64     `json:"used_bytes"`
+	Exhausted   bool       `json:"exhausted"`
+}
+
 // Config describes the forwarding and policy-routing configuration for a tunnel.
 type Config struct {
 	TunnelName string
@@ -35,6 +46,25 @@ type Config struct {
 
 	IranIP   netip.Addr
 	KharejIP netip.Addr
+	Peers    []PeerConfig
+}
+
+// ActivePeers returns the list of peers that have not exhausted their budget.
+// If all peers are exhausted, it returns all peers to avoid blackholing traffic.
+func (c Config) ActivePeers() []PeerConfig {
+	if len(c.Peers) == 0 {
+		return nil
+	}
+	var active []PeerConfig
+	for _, p := range c.Peers {
+		if !p.Exhausted && (p.DailyBudget == 0 || p.UsedBytes < p.DailyBudget) {
+			active = append(active, p)
+		}
+	}
+	if len(active) == 0 {
+		return c.Peers
+	}
+	return active
 }
 
 // ParseConfig validates and resolves Config parameters from a tunnel configuration.

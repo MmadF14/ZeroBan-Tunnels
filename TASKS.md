@@ -84,7 +84,7 @@ acceptance check passing. Tick the box when done.
 - [x] **4.3 port hopping** for udp-aead with clock-skew guard.
 - [x] **4.4 failover** to backup method/port with deterministic schedule; hourly primary retry.
 - [x] **4.5 iran address list** on kharej with failover.
-- [ ] **4.5b multi-peer spreading** — several kharej peers per tunnel, source-hash flow
+- [x] **4.5b multi-peer spreading** — several kharej peers per tunnel, source-hash flow
   spreading, per-peer daily volume budget, optional rate/lifetime shaping.
   *Check:* netns test with two kharej peers: flows split; peer A hits its budget → new flows
   go only to B.

@@ -1,6 +1,7 @@
 package forward
 
 import (
+	"net/netip"
 	"testing"
 
 	"github.com/MmadF14/zeroban-tunnels/internal/config"
@@ -55,5 +56,52 @@ func TestParseConfig(t *testing.T) {
 	}
 	if _, err := ParseConfig("t1", config.RoleIran, "not-a-subnet", nil); err == nil {
 		t.Error("expected error for bad subnet, got nil")
+	}
+}
+
+func TestMultiPeerActivePeers(t *testing.T) {
+	peerA := PeerConfig{
+		ID:          1,
+		Name:        "kharej-a",
+		IP:          netip.MustParseAddr("10.88.1.2"),
+		DailyBudget: 1000,
+		UsedBytes:   500,
+		Exhausted:   false,
+	}
+	peerB := PeerConfig{
+		ID:          2,
+		Name:        "kharej-b",
+		IP:          netip.MustParseAddr("10.88.1.3"),
+		DailyBudget: 1000,
+		UsedBytes:   200,
+		Exhausted:   false,
+	}
+
+	cfg := Config{
+		Peers: []PeerConfig{peerA, peerB},
+	}
+
+	// 1. Both active
+	active := cfg.ActivePeers()
+	if len(active) != 2 {
+		t.Fatalf("expected 2 active peers, got %d", len(active))
+	}
+
+	// 2. Peer A hits budget
+	cfg.Peers[0].UsedBytes = 1000
+	cfg.Peers[0].Exhausted = true
+
+	active = cfg.ActivePeers()
+	if len(active) != 1 || active[0].ID != 2 {
+		t.Fatalf("expected only peer B active, got %+v", active)
+	}
+
+	// 3. Both exhausted -> fall back to all to avoid complete drop
+	cfg.Peers[1].UsedBytes = 1200
+	cfg.Peers[1].Exhausted = true
+
+	active = cfg.ActivePeers()
+	if len(active) != 2 {
+		t.Fatalf("expected fallback to 2 peers when all exhausted, got %d", len(active))
 	}
 }

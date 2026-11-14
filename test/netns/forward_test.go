@@ -278,3 +278,252 @@ func TestForwardModesNetns(t *testing.T) {
 		}
 	})
 }
+
+func TestMultiPeerSpreadingNetns(t *testing.T) {
+	requireRoot(t)
+
+	nsClient := newNS(t, "cl-mp")
+	nsIran := newNS(t, "ir-mp")
+	nsKharejA := newNS(t, "ka-mp")
+	nsKharejB := newNS(t, "kb-mp")
+
+	// Underlays
+	setupVeth(t, nsClient, nsIran, "192.168.110.2/24", "192.168.110.1/24")
+	_ = inNS(nsClient, func() error {
+		return netlink.RouteAdd(&netlink.Route{Gw: net.ParseIP("192.168.110.1"), Scope: netlink.SCOPE_UNIVERSE})
+	})
+
+	setupVeth(t, nsIran, nsKharejA, "192.168.120.1/24", "192.168.120.2/24")
+	_ = inNS(nsKharejA, func() error {
+		return netlink.RouteAdd(&netlink.Route{Gw: net.ParseIP("192.168.120.1"), Scope: netlink.SCOPE_UNIVERSE})
+	})
+
+	setupVeth(t, nsIran, nsKharejB, "192.168.130.1/24", "192.168.130.2/24")
+	_ = inNS(nsKharejB, func() error {
+		return netlink.RouteAdd(&netlink.Route{Gw: net.ParseIP("192.168.130.1"), Scope: netlink.SCOPE_UNIVERSE})
+	})
+
+	// Tunnels
+	tunIranA_IP := netip.MustParseAddr("10.88.11.1")
+	tunKharejA_IP := netip.MustParseAddr("10.88.11.2")
+	tunIranB_IP := netip.MustParseAddr("10.88.12.1")
+	tunKharejB_IP := netip.MustParseAddr("10.88.12.2")
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	// 1. Setup Tunnel A
+	var devIranA, devKharejA *tun.Device
+	var carrierIranA, carrierKharejA *udpaead.Carrier
+	var engIranA, engKharejA *engine.Engine
+
+	_ = inNS(nsIran, func() error {
+		var err error
+		devIranA, err = tun.Create(tun.Config{Name: "mpa", Local: tunIranA_IP, Peer: tunKharejA_IP, MTU: 1360})
+		if err != nil {
+			return err
+		}
+		carrierIranA, err = udpaead.New(udpaead.Config{
+			TunnelName: "zb-mpa", Role: config.RoleIran, ListenAddr: "192.168.120.1", Port: 55501, Secret: testSecret, MTU: 1360,
+		}, nil)
+		if err != nil {
+			return err
+		}
+		engIranA, err = engine.New(engine.Config{TunnelName: "zb-mpa"}, devIranA, carrierIranA, nil)
+		return err
+	})
+
+	_ = inNS(nsKharejA, func() error {
+		var err error
+		devKharejA, err = tun.Create(tun.Config{Name: "mpa", Local: tunKharejA_IP, Peer: tunIranA_IP, MTU: 1360})
+		if err != nil {
+			return err
+		}
+		carrierKharejA, err = udpaead.New(udpaead.Config{
+			TunnelName: "zb-mpa", Role: config.RoleKharej, ListenAddr: "192.168.120.2", IranAddr: "192.168.120.1", Port: 55501, Secret: testSecret, MTU: 1360,
+		}, nil)
+		if err != nil {
+			return err
+		}
+		engKharejA, err = engine.New(engine.Config{TunnelName: "zb-mpa"}, devKharejA, carrierKharejA, nil)
+		return err
+	})
+
+	// 2. Setup Tunnel B
+	var devIranB, devKharejB *tun.Device
+	var carrierIranB, carrierKharejB *udpaead.Carrier
+	var engIranB, engKharejB *engine.Engine
+
+	_ = inNS(nsIran, func() error {
+		var err error
+		devIranB, err = tun.Create(tun.Config{Name: "mpb", Local: tunIranB_IP, Peer: tunKharejB_IP, MTU: 1360})
+		if err != nil {
+			return err
+		}
+		carrierIranB, err = udpaead.New(udpaead.Config{
+			TunnelName: "zb-mpb", Role: config.RoleIran, ListenAddr: "192.168.130.1", Port: 55502, Secret: testSecret, MTU: 1360,
+		}, nil)
+		if err != nil {
+			return err
+		}
+		engIranB, err = engine.New(engine.Config{TunnelName: "zb-mpb"}, devIranB, carrierIranB, nil)
+		return err
+	})
+
+	_ = inNS(nsKharejB, func() error {
+		var err error
+		devKharejB, err = tun.Create(tun.Config{Name: "mpb", Local: tunKharejB_IP, Peer: tunIranB_IP, MTU: 1360})
+		if err != nil {
+			return err
+		}
+		carrierKharejB, err = udpaead.New(udpaead.Config{
+			TunnelName: "zb-mpb", Role: config.RoleKharej, ListenAddr: "192.168.130.2", IranAddr: "192.168.130.1", Port: 55502, Secret: testSecret, MTU: 1360,
+		}, nil)
+		if err != nil {
+			return err
+		}
+		engKharejB, err = engine.New(engine.Config{TunnelName: "zb-mpb"}, devKharejB, carrierKharejB, nil)
+		return err
+	})
+
+	t.Cleanup(func() {
+		cancel()
+		_ = devIranA.Close()
+		_ = devKharejA.Close()
+		_ = carrierIranA.Close()
+		_ = carrierKharejA.Close()
+		_ = devIranB.Close()
+		_ = devKharejB.Close()
+		_ = carrierIranB.Close()
+		_ = carrierKharejB.Close()
+	})
+
+	go func() { _ = inNS(nsIran, func() error { return engIranA.Run(ctx) }) }()
+	go func() { _ = inNS(nsKharejA, func() error { return engKharejA.Run(ctx) }) }()
+	go func() { _ = inNS(nsIran, func() error { return engIranB.Run(ctx) }) }()
+	go func() { _ = inNS(nsKharejB, func() error { return engKharejB.Run(ctx) }) }()
+
+	for i := 0; i < 20; i++ {
+		time.Sleep(50 * time.Millisecond)
+		if carrierKharejA.State() == carrier.StateUp && carrierKharejB.State() == carrier.StateUp {
+			break
+		}
+	}
+
+	// 3. Start HTTP servers on Kharej A and Kharej B
+	_ = inNS(nsKharejA, func() error {
+		mux := http.NewServeMux()
+		mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+			_, _ = w.Write([]byte("response-from-peer-A\n"))
+		})
+		s := &http.Server{Addr: "0.0.0.0:8080", Handler: mux}
+		go func() { _ = s.ListenAndServe() }()
+		go func() { <-ctx.Done(); _ = s.Close() }()
+		return nil
+	})
+
+	_ = inNS(nsKharejB, func() error {
+		mux := http.NewServeMux()
+		mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+			_, _ = w.Write([]byte("response-from-peer-B\n"))
+		})
+		s := &http.Server{Addr: "0.0.0.0:8080", Handler: mux}
+		go func() { _ = s.ListenAndServe() }()
+		go func() { <-ctx.Done(); _ = s.Close() }()
+		return nil
+	})
+
+	fwdMgr := forward.New()
+
+	// Apply policy routing / return rules on Kharej A and B in SNAT mode
+	cfgFwdA, _ := forward.ParseConfig("mpa", config.RoleKharej, "10.88.11.0/30", nil)
+	_ = inNS(nsKharejA, func() error { return fwdMgr.Apply(ctx, cfgFwdA) })
+
+	cfgFwdB, _ := forward.ParseConfig("mpb", config.RoleKharej, "10.88.12.0/30", nil)
+	_ = inNS(nsKharejB, func() error { return fwdMgr.Apply(ctx, cfgFwdB) })
+
+	// Setup Iran multi-peer configuration
+	cfgIran := forward.Config{
+		TunnelName: "mpa",
+		Role:       config.RoleIran,
+		Subnet:     "10.88.11.0/30",
+		IranIP:     tunIranA_IP,
+		KharejIP:   tunKharejA_IP,
+		Forwards: []config.Forward{
+			{
+				ID:         1,
+				Proto:      config.ProtoTCP,
+				PublicPort: 9000,
+				DestPort:   8080,
+				Mode:       config.ModeSNAT,
+				Enabled:    true,
+			},
+		},
+		Peers: []forward.PeerConfig{
+			{
+				ID:          1,
+				Name:        "peer-A",
+				IP:          tunKharejA_IP,
+				DailyBudget: 1500, // Budget to be exhausted
+				UsedBytes:   0,
+			},
+			{
+				ID:          2,
+				Name:        "peer-B",
+				IP:          tunKharejB_IP,
+				DailyBudget: 1000000, // Large budget
+				UsedBytes:   0,
+			},
+		},
+	}
+
+	err := inNS(nsIran, func() error {
+		return fwdMgr.Apply(ctx, cfgIran)
+	})
+	if err != nil {
+		t.Fatalf("apply iran multi-peer: %v", err)
+	}
+
+	// 4. Test flow splitting across Peer A and Peer B
+	var sawA, sawB bool
+	for req := 0; req < 12; req++ {
+		out, err := nsExec(nsClient, 5*time.Second, "curl", "-s", "--max-time", "2", "http://192.168.110.1:9000/")
+		if err == nil {
+			if strings.Contains(string(out), "response-from-peer-A") {
+				sawA = true
+			}
+			if strings.Contains(string(out), "response-from-peer-B") {
+				sawB = true
+			}
+		}
+	}
+
+	if !sawA || !sawB {
+		t.Fatalf("expected flows to split across both peers: sawA=%v, sawB=%v", sawA, sawB)
+	}
+
+	// 5. Peer A hits its volume budget -> mark exhausted and reapply
+	cfgIran.Peers[0].UsedBytes = 2000
+	cfgIran.Peers[0].Exhausted = true
+
+	err = inNS(nsIran, func() error {
+		return fwdMgr.Apply(ctx, cfgIran)
+	})
+	if err != nil {
+		t.Fatalf("re-apply after budget exhausted: %v", err)
+	}
+
+	// 6. Send new flows: ALL new flows MUST go ONLY to Peer B!
+	for req := 0; req < 6; req++ {
+		out, err := nsExec(nsClient, 5*time.Second, "curl", "-s", "--max-time", "2", "http://192.168.110.1:9000/")
+		if err != nil {
+			t.Fatalf("curl after budget exhausted failed: %v\n%s", err, out)
+		}
+		if strings.Contains(string(out), "response-from-peer-A") {
+			t.Fatalf("new flow went to Peer A after its budget was exhausted! out=%s", out)
+		}
+		if !strings.Contains(string(out), "response-from-peer-B") {
+			t.Fatalf("expected flow to go to Peer B, got %s", out)
+		}
+	}
+}

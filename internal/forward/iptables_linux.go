@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/netip"
 	"strconv"
 	"strings"
 	"time"
@@ -43,25 +44,68 @@ func (b *iptablesBackend) Apply(ctx context.Context, cfg Config) error {
 			return err
 		}
 
-		// 3. Forwards: DNAT and optional SNAT
+		// 3. Accounting rules for each peer
+		for _, p := range cfg.Peers {
+			_ = b.run(ctx, "-t", "filter", "-A", "ZB-FORWARD", "-d", p.IP.String(), "-j", "ACCEPT")
+		}
+
+		// 4. Forwards: DNAT and optional SNAT across active peers
+		activePeers := cfg.ActivePeers()
 		for _, f := range cfg.Forwards {
 			if !f.Enabled {
 				continue
 			}
 			proto := string(f.Proto)
-			dest := fmt.Sprintf("%s:%d", cfg.KharejIP.String(), f.DestPort)
 
-			// DNAT rule
-			err := b.run(ctx, "-t", "nat", "-A", "ZB-PREROUTING", "-p", proto, "--dport", strconv.Itoa(f.PublicPort), "-j", "DNAT", "--to-destination", dest)
-			if err != nil {
-				return fmt.Errorf("dnat forward %d: %w", f.ID, err)
+			if len(activePeers) <= 1 {
+				destIP := cfg.KharejIP.String()
+				if len(activePeers) == 1 {
+					destIP = activePeers[0].IP.String()
+				}
+				dest := fmt.Sprintf("%s:%d", destIP, f.DestPort)
+				err := b.run(ctx, "-t", "nat", "-A", "ZB-PREROUTING", "-p", proto, "--dport", strconv.Itoa(f.PublicPort), "-j", "DNAT", "--to-destination", dest)
+				if err != nil {
+					return fmt.Errorf("dnat forward %d: %w", f.ID, err)
+				}
+			} else {
+				// Multi-peer balancing across active peers with nth rule
+				for i := 0; i < len(activePeers)-1; i++ {
+					every := len(activePeers) - i
+					dest := fmt.Sprintf("%s:%d", activePeers[i].IP.String(), f.DestPort)
+					err := b.run(ctx, "-t", "nat", "-A", "ZB-PREROUTING", "-p", proto, "--dport", strconv.Itoa(f.PublicPort),
+						"-m", "statistic", "--mode", "nth", "--every", strconv.Itoa(every), "--packet", "0",
+						"-j", "DNAT", "--to-destination", dest)
+					if err != nil {
+						return fmt.Errorf("dnat multi-peer forward %d (peer %d): %w", f.ID, i, err)
+					}
+				}
+				// Last active peer takes the rest
+				lastDest := fmt.Sprintf("%s:%d", activePeers[len(activePeers)-1].IP.String(), f.DestPort)
+				err := b.run(ctx, "-t", "nat", "-A", "ZB-PREROUTING", "-p", proto, "--dport", strconv.Itoa(f.PublicPort),
+					"-j", "DNAT", "--to-destination", lastDest)
+				if err != nil {
+					return fmt.Errorf("dnat multi-peer forward %d (last peer): %w", f.ID, err)
+				}
 			}
 
 			// SNAT rule if configured
 			if f.Mode == config.ModeSNAT {
-				err := b.run(ctx, "-t", "nat", "-A", "ZB-POSTROUTING", "-o", iface, "-p", proto, "-d", cfg.KharejIP.String(), "--dport", strconv.Itoa(f.DestPort), "-j", "SNAT", "--to-source", cfg.IranIP.String())
-				if err != nil {
-					return fmt.Errorf("snat forward %d: %w", f.ID, err)
+				if len(activePeers) <= 1 {
+					destIP := cfg.KharejIP.String()
+					if len(activePeers) == 1 {
+						destIP = activePeers[0].IP.String()
+					}
+					err := b.run(ctx, "-t", "nat", "-A", "ZB-POSTROUTING", "-o", iface, "-p", proto, "-d", destIP, "--dport", strconv.Itoa(f.DestPort), "-j", "SNAT", "--to-source", cfg.IranIP.String())
+					if err != nil {
+						return fmt.Errorf("snat forward %d: %w", f.ID, err)
+					}
+				} else {
+					for _, p := range activePeers {
+						err := b.run(ctx, "-t", "nat", "-A", "ZB-POSTROUTING", "-o", iface, "-p", proto, "-d", p.IP.String(), "--dport", strconv.Itoa(f.DestPort), "-j", "SNAT", "--to-source", cfg.IranIP.String())
+						if err != nil {
+							return fmt.Errorf("snat multi-peer forward %d (peer %s): %w", f.ID, p.IP.String(), err)
+						}
+					}
 				}
 			}
 		}
@@ -254,4 +298,27 @@ func (b *iptablesBackend) flushTunnelRules(ctx context.Context, cfg Config) erro
 func (b *iptablesBackend) run(ctx context.Context, args ...string) error {
 	_, err := sysutil.Run(ctx, iptablesTimeout, "iptables", args...)
 	return err
+}
+
+func (b *iptablesBackend) PeerBytes(ctx context.Context, peerIP netip.Addr) (uint64, error) {
+	out, err := sysutil.Run(ctx, iptablesTimeout, "iptables", "-t", "filter", "-L", "ZB-FORWARD", "-v", "-n", "-x")
+	if err != nil {
+		return 0, err
+	}
+	return parsePeerBytes(string(out), peerIP.String()), nil
+}
+
+func parsePeerBytes(output, peerIP string) uint64 {
+	var total uint64
+	lines := strings.Split(output, "\n")
+	for _, line := range lines {
+		fields := strings.Fields(line)
+		// e.g. "105 147000 ACCEPT all -- * zb-t1 0.0.0.0/0 10.88.1.2"
+		if len(fields) >= 9 && strings.Contains(fields[8], peerIP) {
+			if bytesVal, err := strconv.ParseUint(fields[1], 10, 64); err == nil {
+				total += bytesVal
+			}
+		}
+	}
+	return total
 }
