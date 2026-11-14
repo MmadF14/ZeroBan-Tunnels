@@ -65,6 +65,14 @@ CREATE TABLE soak_results (
 );
 CREATE INDEX soak_results_method ON soak_results(method, started_at);
 `,
+	// 2: failover backup method/port + spare addresses + active state
+	`
+ALTER TABLE tunnels ADD COLUMN backup_method TEXT NOT NULL DEFAULT '';
+ALTER TABLE tunnels ADD COLUMN backup_port INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE tunnels ADD COLUMN spare_addrs TEXT NOT NULL DEFAULT '';
+ALTER TABLE tunnels ADD COLUMN active_mode TEXT NOT NULL DEFAULT 'primary';
+ALTER TABLE tunnels ADD COLUMN active_addr TEXT NOT NULL DEFAULT '';
+`,
 }
 
 // SchemaVersion is the schema version this binary expects.

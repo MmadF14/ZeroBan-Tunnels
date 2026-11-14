@@ -39,6 +39,10 @@ func (t *Tunnel) Validate() error {
 		return invalid("secret is %d bytes, want %d", len(t.Secret), SecretSize)
 	case t.MTU < 576 || t.MTU > 9000:
 		return invalid("mtu %d out of range 576-9000", t.MTU)
+	case t.BackupMethod != "" && !ValidMethod(t.BackupMethod):
+		return invalid("backup method %q", t.BackupMethod)
+	case t.BackupPort != 0 && !validPort(t.BackupPort):
+		return invalid("backup port %d out of range", t.BackupPort)
 	}
 	return validSubnet(t.Subnet)
 }

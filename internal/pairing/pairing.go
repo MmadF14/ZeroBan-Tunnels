@@ -25,17 +25,20 @@ var (
 
 // Link represents the decoded payload of a zb:// pairing link.
 type Link struct {
-	Version  int           `json:"v"`
-	Name     string        `json:"name"`
-	Method   config.Method `json:"method"`
-	IranAddr string        `json:"iran_addr"`
-	Port     int           `json:"port"`
-	Secret   []byte        `json:"secret"`
-	SNI      string        `json:"sni,omitempty"`
-	Profile  string        `json:"profile,omitempty"`
-	Hop      int           `json:"hop,omitempty"`
-	Subnet   string        `json:"subnet"`
-	MTU      int           `json:"mtu,omitempty"`
+	Version      int           `json:"v"`
+	Name         string        `json:"name"`
+	Method       config.Method `json:"method"`
+	IranAddr     string        `json:"iran_addr"`
+	Port         int           `json:"port"`
+	Secret       []byte        `json:"secret"`
+	SNI          string        `json:"sni,omitempty"`
+	Profile      string        `json:"profile,omitempty"`
+	Hop          int           `json:"hop,omitempty"`
+	Subnet       string        `json:"subnet"`
+	MTU          int           `json:"mtu,omitempty"`
+	BackupMethod config.Method `json:"backup_method,omitempty"`
+	BackupPort   int           `json:"backup_port,omitempty"`
+	SpareAddrs   []string      `json:"spare_addrs,omitempty"`
 }
 
 // Encode converts the Link into a zb://<base64url(json)> string.
@@ -123,17 +126,22 @@ func (l *Link) ToTunnel(role config.Role) *config.Tunnel {
 		mtu = 1420
 	}
 	return &config.Tunnel{
-		Name:     l.Name,
-		Role:     role,
-		Method:   l.Method,
-		IranAddr: l.IranAddr,
-		Port:     l.Port,
-		Secret:   l.Secret,
-		SNI:      l.SNI,
-		Profile:  l.Profile,
-		Subnet:   l.Subnet,
-		MTU:      mtu,
-		Enabled:  true,
+		Name:         l.Name,
+		Role:         role,
+		Method:       l.Method,
+		IranAddr:     l.IranAddr,
+		Port:         l.Port,
+		Secret:       l.Secret,
+		SNI:          l.SNI,
+		Profile:      l.Profile,
+		Subnet:       l.Subnet,
+		MTU:          mtu,
+		Enabled:      true,
+		BackupMethod: l.BackupMethod,
+		BackupPort:   l.BackupPort,
+		SpareAddrs:   l.SpareAddrs,
+		ActiveMode:   "primary",
+		ActiveAddr:   l.IranAddr,
 	}
 }
 
@@ -147,15 +155,18 @@ func FromTunnel(t *config.Tunnel) (*Link, error) {
 	}
 
 	return &Link{
-		Version:  CurrentVersion,
-		Name:     t.Name,
-		Method:   t.Method,
-		IranAddr: t.IranAddr,
-		Port:     t.Port,
-		Secret:   t.Secret,
-		SNI:      t.SNI,
-		Profile:  t.Profile,
-		Subnet:   t.Subnet,
-		MTU:      t.MTU,
+		Version:      CurrentVersion,
+		Name:         t.Name,
+		Method:       t.Method,
+		IranAddr:     t.IranAddr,
+		Port:         t.Port,
+		Secret:       t.Secret,
+		SNI:          t.SNI,
+		Profile:      t.Profile,
+		Subnet:       t.Subnet,
+		MTU:          t.MTU,
+		BackupMethod: t.BackupMethod,
+		BackupPort:   t.BackupPort,
+		SpareAddrs:   t.SpareAddrs,
 	}, nil
 }

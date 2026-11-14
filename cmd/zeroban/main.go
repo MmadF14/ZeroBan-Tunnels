@@ -154,6 +154,11 @@ func runServe() error {
 		_ = reconciler.Run(ctx)
 	}()
 
+	failoverMgr := agent.NewFailoverManager(st, nil, nil, agent.FailoverConfig{}, nil)
+	go func() {
+		_ = failoverMgr.Run(ctx)
+	}()
+
 	srv, err := panel.NewServer(panel.ServerConfig{
 		Store:       st,
 		FwdMgr:      fwdMgr,

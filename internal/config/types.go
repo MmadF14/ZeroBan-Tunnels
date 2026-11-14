@@ -51,20 +51,64 @@ const DefaultAgentPort = 5188
 
 // Tunnel is one tunnel's desired configuration.
 type Tunnel struct {
-	ID        int64
-	Name      string
-	Role      Role
-	Method    Method
-	IranAddr  string // host or IP of the iran server
-	Port      int
-	Secret    []byte
-	SNI       string
-	Profile   string
-	Subnet    string // the tunnel /30, e.g. "10.88.1.0/30"
-	MTU       int
-	Enabled   bool
-	CreatedAt time.Time
-	UpdatedAt time.Time
+	ID           int64
+	Name         string
+	Role         Role
+	Method       Method
+	IranAddr     string // host or IP of the iran server
+	Port         int
+	Secret       []byte
+	SNI          string
+	Profile      string
+	Subnet       string // the tunnel /30, e.g. "10.88.1.0/30"
+	MTU          int
+	Enabled      bool
+	BackupMethod Method   `json:"backup_method,omitempty"`
+	BackupPort   int      `json:"backup_port,omitempty"`
+	SpareAddrs   []string `json:"spare_addrs,omitempty"`
+	ActiveMode   string   `json:"active_mode,omitempty"` // "primary" or "backup"
+	ActiveAddr   string   `json:"active_addr,omitempty"`
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
+}
+
+// EffectiveMethod returns the currently active method (primary or backup).
+func (t *Tunnel) EffectiveMethod() Method {
+	if t.ActiveMode == "backup" && t.BackupMethod != "" {
+		return t.BackupMethod
+	}
+	return t.Method
+}
+
+// EffectivePort returns the currently active port (primary or backup).
+func (t *Tunnel) EffectivePort() int {
+	if t.ActiveMode == "backup" && t.BackupPort > 0 {
+		return t.BackupPort
+	}
+	return t.Port
+}
+
+// EffectiveAddr returns the currently active Iran address.
+func (t *Tunnel) EffectiveAddr() string {
+	if t.ActiveAddr != "" {
+		return t.ActiveAddr
+	}
+	return t.IranAddr
+}
+
+// NextSpareAddr cycles through primary and spare addresses for failover.
+func (t *Tunnel) NextSpareAddr() string {
+	if len(t.SpareAddrs) == 0 {
+		return t.IranAddr
+	}
+	all := append([]string{t.IranAddr}, t.SpareAddrs...)
+	curr := t.EffectiveAddr()
+	for i, addr := range all {
+		if addr == curr {
+			return all[(i+1)%len(all)]
+		}
+	}
+	return all[0]
 }
 
 // Forward maps a public port on iran to a port on the kharej tunnel IP.
