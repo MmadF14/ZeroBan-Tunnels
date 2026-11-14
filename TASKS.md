@@ -44,7 +44,7 @@ acceptance check passing. Tick the box when done.
   detected dead within 20 s and replaced; no inner flow stays on a dead stream.
 - [x] **1.6 pairing.** `zb://` encode/decode, validation, CLI `zeroban pair <link>`.
   *Check:* round-trip tests; malformed links rejected with clear errors.
-- [ ] **1.7 forwards.** nftables table `zeroban`: DNAT, optional SNAT, MSS clamp, accounting
+- [x] **1.7 forwards.** nftables table `zeroban`: DNAT, optional SNAT, MSS clamp, accounting
   counters. **preserve-ip** mode: connmark + fwmark policy routing on kharej so replies return
   through the tunnel. iptables fallback.
   *Check:* netns test with a client ns, iran ns, kharej ns: an HTTP server on kharej logs the
