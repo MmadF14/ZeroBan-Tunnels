@@ -2,6 +2,10 @@ package panel
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/subtle"
+	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -47,19 +51,29 @@ type ServerConfig struct {
 
 // Server is the web panel HTTP API server.
 type Server struct {
-	cfg        ServerConfig
-	store      *store.Store
-	fwdMgr     *forward.Manager
-	soakRunner *diag.SoakRunner
-	alertMgr   *agent.AlertManager
-	sessionMgr *SessionManager
-	limiter    *LoginRateLimiter
-	logger     *slog.Logger
-	router     chi.Router
-	httpServer *http.Server
-	listener   net.Listener
-	mu         sync.Mutex
-	running    bool
+	cfg          ServerConfig
+	store        *store.Store
+	fwdMgr       *forward.Manager
+	soakRunner   *diag.SoakRunner
+	alertMgr     *agent.AlertManager
+	sessionMgr   *SessionManager
+	limiter      *LoginRateLimiter
+	pending2FAMu sync.Mutex
+	pending2FA   map[string]*pending2FAChallenge
+	logger       *slog.Logger
+	router       chi.Router
+	httpServer   *http.Server
+	listener     net.Listener
+	mu           sync.Mutex
+	running      bool
+}
+
+type pending2FAChallenge struct {
+	ChallengeID string
+	Username    string
+	Code        string
+	ExpiresAt   time.Time
+	Attempts    int
 }
 
 // NewServer constructs a new web panel Server.
@@ -92,6 +106,7 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		alertMgr:   alertMgr,
 		sessionMgr: NewSessionManager(cfg.SessionTTL),
 		limiter:    NewLoginRateLimiter(DefaultMaxLoginAttempts, DefaultLockoutDuration),
+		pending2FA: make(map[string]*pending2FAChallenge),
 		logger:     cfg.Logger.With(slog.String("subsystem", "panel")),
 	}
 
@@ -108,8 +123,10 @@ func (s *Server) setupRoutes() {
 	static := StaticHandler()
 
 	mountAPI := func(sub chi.Router) {
-		// Public auth route
+		// Public auth routes
 		sub.Post("/api/auth/login", s.handleLogin)
+		sub.Post("/api/auth/2fa", s.handleVerify2FA)
+		sub.Post("/api/auth/2fa/resend", s.handleResend2FA)
 
 		// Protected API routes
 		sub.Group(func(pr chi.Router) {
@@ -315,8 +332,19 @@ type LoginRequest struct {
 }
 
 type LoginResponse struct {
-	Token    string `json:"token"`
-	Username string `json:"username"`
+	Requires2FA bool   `json:"requires_2fa"`
+	ChallengeID string `json:"challenge_id,omitempty"`
+	Token       string `json:"token,omitempty"`
+	Username    string `json:"username,omitempty"`
+}
+
+type Verify2FARequest struct {
+	ChallengeID string `json:"challenge_id"`
+	Code        string `json:"code"`
+}
+
+type Resend2FARequest struct {
+	ChallengeID string `json:"challenge_id"`
 }
 
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
@@ -359,6 +387,52 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		username = "admin"
 	}
 
+	twoFAEnabled, _ := s.store.GetSetting(ctx, "telegram_2fa_enabled")
+	if twoFAEnabled == "true" || twoFAEnabled == "1" {
+		codeBytes := make([]byte, 4)
+		if _, err := rand.Read(codeBytes); err != nil {
+			s.writeError(w, http.StatusInternalServerError, "failed to generate 2fa code")
+			return
+		}
+		num := binary.BigEndian.Uint32(codeBytes)
+		code := fmt.Sprintf("%06d", 100000+(num%900000))
+
+		chBytes := make([]byte, 16)
+		if _, err := rand.Read(chBytes); err != nil {
+			s.writeError(w, http.StatusInternalServerError, "failed to generate challenge id")
+			return
+		}
+		challengeID := hex.EncodeToString(chBytes)
+
+		if err := s.alertMgr.Send2FACode(ctx, code); err != nil {
+			s.logger.Error("failed to send 2fa code via telegram", slog.String("err", err.Error()))
+			s.writeError(w, http.StatusInternalServerError, "failed to send 2FA code via Telegram: "+err.Error())
+			return
+		}
+
+		s.pending2FAMu.Lock()
+		now := time.Now()
+		for k, v := range s.pending2FA {
+			if now.After(v.ExpiresAt) {
+				delete(s.pending2FA, k)
+			}
+		}
+		s.pending2FA[challengeID] = &pending2FAChallenge{
+			ChallengeID: challengeID,
+			Username:    username,
+			Code:        code,
+			ExpiresAt:   now.Add(3 * time.Minute),
+			Attempts:    0,
+		}
+		s.pending2FAMu.Unlock()
+
+		s.writeJSON(w, http.StatusOK, LoginResponse{
+			Requires2FA: true,
+			ChallengeID: challengeID,
+		})
+		return
+	}
+
 	session, err := s.sessionMgr.CreateSession(username)
 	if err != nil {
 		s.writeError(w, http.StatusInternalServerError, "failed to create session")
@@ -370,7 +444,132 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		cookiePath = "/"
 	}
 	SetSessionCookie(w, session.Token, s.sessionMgr.ttl, r.TLS != nil, cookiePath)
-	s.writeJSON(w, http.StatusOK, LoginResponse{Token: session.Token, Username: username})
+	s.writeJSON(w, http.StatusOK, LoginResponse{
+		Requires2FA: false,
+		Token:       session.Token,
+		Username:    username,
+	})
+}
+
+func (s *Server) handleVerify2FA(w http.ResponseWriter, r *http.Request) {
+	ip := clientIP(r)
+	if allow, wait := s.limiter.Allow(ip); !allow {
+		w.Header().Set("Retry-After", fmt.Sprintf("%d", int(wait.Seconds())))
+		s.writeError(w, http.StatusTooManyRequests, "too many failed attempts, please try again later")
+		return
+	}
+
+	var req Verify2FARequest
+	if err := s.readJSON(r, &req); err != nil {
+		s.writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+
+	req.Code = strings.TrimSpace(req.Code)
+	if req.ChallengeID == "" || req.Code == "" {
+		s.writeError(w, http.StatusBadRequest, "challenge_id and code are required")
+		return
+	}
+
+	s.pending2FAMu.Lock()
+	ch, ok := s.pending2FA[req.ChallengeID]
+	if !ok || time.Now().After(ch.ExpiresAt) {
+		if ok {
+			delete(s.pending2FA, req.ChallengeID)
+		}
+		s.pending2FAMu.Unlock()
+		s.limiter.RecordFailure(ip)
+		s.writeError(w, http.StatusUnauthorized, "2FA challenge expired or invalid")
+		return
+	}
+
+	ch.Attempts++
+	if ch.Attempts > 5 {
+		delete(s.pending2FA, req.ChallengeID)
+		s.pending2FAMu.Unlock()
+		s.limiter.RecordFailure(ip)
+		s.writeError(w, http.StatusUnauthorized, "too many failed attempts, challenge revoked")
+		return
+	}
+
+	if subtle.ConstantTimeCompare([]byte(ch.Code), []byte(req.Code)) != 1 {
+		s.pending2FAMu.Unlock()
+		s.limiter.RecordFailure(ip)
+		s.writeError(w, http.StatusUnauthorized, "invalid verification code")
+		return
+	}
+
+	username := ch.Username
+	delete(s.pending2FA, req.ChallengeID)
+	s.pending2FAMu.Unlock()
+
+	s.limiter.Reset(ip)
+
+	session, err := s.sessionMgr.CreateSession(username)
+	if err != nil {
+		s.writeError(w, http.StatusInternalServerError, "failed to create session")
+		return
+	}
+
+	cookiePath := s.cfg.PathPrefix
+	if cookiePath == "" {
+		cookiePath = "/"
+	}
+	SetSessionCookie(w, session.Token, s.sessionMgr.ttl, r.TLS != nil, cookiePath)
+	s.writeJSON(w, http.StatusOK, LoginResponse{
+		Requires2FA: false,
+		Token:       session.Token,
+		Username:    username,
+	})
+}
+
+func (s *Server) handleResend2FA(w http.ResponseWriter, r *http.Request) {
+	ip := clientIP(r)
+	if allow, wait := s.limiter.Allow(ip); !allow {
+		w.Header().Set("Retry-After", fmt.Sprintf("%d", int(wait.Seconds())))
+		s.writeError(w, http.StatusTooManyRequests, "too many attempts, please try again later")
+		return
+	}
+
+	var req Resend2FARequest
+	if err := s.readJSON(r, &req); err != nil {
+		s.writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+
+	s.pending2FAMu.Lock()
+	ch, ok := s.pending2FA[req.ChallengeID]
+	if !ok || time.Now().After(ch.ExpiresAt) {
+		if ok {
+			delete(s.pending2FA, req.ChallengeID)
+		}
+		s.pending2FAMu.Unlock()
+		s.writeError(w, http.StatusUnauthorized, "2FA challenge expired or invalid")
+		return
+	}
+
+	codeBytes := make([]byte, 4)
+	if _, err := rand.Read(codeBytes); err != nil {
+		s.pending2FAMu.Unlock()
+		s.writeError(w, http.StatusInternalServerError, "failed to generate 2fa code")
+		return
+	}
+	num := binary.BigEndian.Uint32(codeBytes)
+	code := fmt.Sprintf("%06d", 100000+(num%900000))
+
+	ch.Code = code
+	ch.ExpiresAt = time.Now().Add(3 * time.Minute)
+	ch.Attempts = 0
+	s.pending2FAMu.Unlock()
+
+	ctx := r.Context()
+	if err := s.alertMgr.Send2FACode(ctx, code); err != nil {
+		s.logger.Error("failed to resend 2fa code via telegram", slog.String("err", err.Error()))
+		s.writeError(w, http.StatusInternalServerError, "failed to resend 2FA code via Telegram: "+err.Error())
+		return
+	}
+
+	s.writeJSON(w, http.StatusOK, map[string]string{"message": "2FA code resent successfully"})
 }
 
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
@@ -896,6 +1095,14 @@ func (s *Server) handleUpdateSetting(w http.ResponseWriter, r *http.Request) {
 	if req.Key == "password_hash" {
 		s.writeError(w, http.StatusBadRequest, "use /api/settings/password to update password")
 		return
+	}
+	if req.Key == "telegram_2fa_enabled" && (req.Value == "true" || req.Value == "1") {
+		botToken, _ := s.store.GetSetting(r.Context(), "telegram_bot_token")
+		chatID, _ := s.store.GetSetting(r.Context(), "telegram_chat_id")
+		if botToken == "" || chatID == "" {
+			s.writeError(w, http.StatusBadRequest, "telegram bot_token and chat_id must be configured before enabling 2FA")
+			return
+		}
 	}
 	if err := s.store.SetSetting(r.Context(), req.Key, req.Value); err != nil {
 		s.writeError(w, http.StatusInternalServerError, err.Error())

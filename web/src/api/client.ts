@@ -1,4 +1,4 @@
-import { Tunnel, Forward, TunnelHealth, SystemEvent, PreviewResponse, ApplyResponse, VerifyResponse, PMTUResult, TCPResult, TracerouteHop, ClockSkewResult, BanReport, ConntrackStats, SoakResult, StartSoakRequest, Method } from '../types';
+import { Tunnel, Forward, TunnelHealth, SystemEvent, PreviewResponse, ApplyResponse, VerifyResponse, PMTUResult, TCPResult, TracerouteHop, ClockSkewResult, BanReport, ConntrackStats, SoakResult, StartSoakRequest, Method, LoginResponse } from '../types';
 
 class ApiClient {
   private baseUrl = '';
@@ -46,8 +46,8 @@ class ApiClient {
   }
 
   // Auth
-  async login(password: string, username = 'admin') {
-    const data = await this.request<{ token: string; username: string }>('/api/auth/login', {
+  async login(password: string, username = 'admin'): Promise<LoginResponse> {
+    const data = await this.request<LoginResponse>('/api/auth/login', {
       method: 'POST',
       body: JSON.stringify({ username, password }),
     });
@@ -55,6 +55,24 @@ class ApiClient {
       localStorage.setItem('zb_token', data.token);
     }
     return data;
+  }
+
+  async verify2FA(challengeId: string, code: string): Promise<LoginResponse> {
+    const data = await this.request<LoginResponse>('/api/auth/2fa', {
+      method: 'POST',
+      body: JSON.stringify({ challenge_id: challengeId, code }),
+    });
+    if (data.token) {
+      localStorage.setItem('zb_token', data.token);
+    }
+    return data;
+  }
+
+  async resend2FA(challengeId: string): Promise<{ message: string }> {
+    return this.request<{ message: string }>('/api/auth/2fa/resend', {
+      method: 'POST',
+      body: JSON.stringify({ challenge_id: challengeId }),
+    });
   }
 
   async logout() {

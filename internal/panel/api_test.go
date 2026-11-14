@@ -581,3 +581,139 @@ func TestBackupAndRestoreAPI(t *testing.T) {
 		t.Fatalf("expected 200 for restore, got %d: %s", rec.Code, rec.Body.String())
 	}
 }
+
+func TestTelegram2FA_Flow(t *testing.T) {
+	srv, st := setupTestServer(t, "")
+	router := srv.Router()
+
+	// Initial password setup
+	initReq := httptest.NewRequest(http.MethodPost, "/api/auth/login", bytes.NewReader([]byte(`{"username":"admin","password":"initpassword"}`)))
+	initRec := httptest.NewRecorder()
+	router.ServeHTTP(initRec, initReq)
+	if initRec.Code != http.StatusOK {
+		t.Fatalf("failed initial login: %d", initRec.Code)
+	}
+
+	var initResp LoginResponse
+	_ = json.Unmarshal(initRec.Body.Bytes(), &initResp)
+	token := initResp.Token
+
+	// 1. Try to enable 2FA without Telegram bot token/chat ID -> must fail
+	updateReq := httptest.NewRequest(http.MethodPut, "/api/settings", bytes.NewReader([]byte(`{"key":"telegram_2fa_enabled","value":"true"}`)))
+	updateReq.Header.Set("Authorization", "Bearer "+token)
+	updateRec := httptest.NewRecorder()
+	router.ServeHTTP(updateRec, updateReq)
+	if updateRec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 when enabling 2FA without telegram credentials, got %d", updateRec.Code)
+	}
+
+	// 2. Mock Telegram Bot API
+	var lastSentCode string
+	mockTg := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var payload map[string]string
+		_ = json.NewDecoder(r.Body).Decode(&payload)
+		text := payload["text"]
+		// Extract 6-digit code between <code>...</code>
+		if idx := bytes.Index([]byte(text), []byte("<code>")); idx != -1 {
+			end := bytes.Index([]byte(text[idx+6:]), []byte("</code>"))
+			if end != -1 {
+				lastSentCode = text[idx+6 : idx+6+end]
+			}
+		}
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}))
+	defer mockTg.Close()
+
+	// Configure Telegram settings
+	_ = st.SetSetting(context.Background(), "telegram_bot_token", "123:TOKEN")
+	_ = st.SetSetting(context.Background(), "telegram_chat_id", "55555")
+	_ = st.SetSetting(context.Background(), "telegram_2fa_enabled", "true")
+
+	srv.alertMgr = agent.NewAlertManager(agent.AlertManagerConfig{
+		Store:  st,
+		Sender: agent.NewTelegramSender(mockTg.URL, 2*time.Second),
+	})
+
+	// 3. Login with 2FA enabled -> should return requires_2fa: true and challenge_id
+	loginReq := httptest.NewRequest(http.MethodPost, "/api/auth/login", bytes.NewReader([]byte(`{"username":"admin","password":"initpassword"}`)))
+	loginRec := httptest.NewRecorder()
+	router.ServeHTTP(loginRec, loginReq)
+	if loginRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 for 2fa login, got %d: %s", loginRec.Code, loginRec.Body.String())
+	}
+
+	var loginResp LoginResponse
+	if err := json.Unmarshal(loginRec.Body.Bytes(), &loginResp); err != nil {
+		t.Fatal(err)
+	}
+	if !loginResp.Requires2FA {
+		t.Fatal("expected requires_2fa to be true")
+	}
+	if loginResp.ChallengeID == "" {
+		t.Fatal("expected challenge_id to be set")
+	}
+	if loginResp.Token != "" {
+		t.Fatal("session token should not be returned before 2FA verification")
+	}
+	if lastSentCode == "" || len(lastSentCode) != 6 {
+		t.Fatalf("expected 6-digit OTP sent to Telegram, got: %q", lastSentCode)
+	}
+
+	// 4. Verify with wrong code -> should fail with 401
+	wrongCode := "000000"
+	if lastSentCode == "000000" {
+		wrongCode = "111111"
+	}
+	vReqBody, _ := json.Marshal(Verify2FARequest{ChallengeID: loginResp.ChallengeID, Code: wrongCode})
+	vReq := httptest.NewRequest(http.MethodPost, "/api/auth/2fa", bytes.NewReader(vReqBody))
+	vRec := httptest.NewRecorder()
+	router.ServeHTTP(vRec, vReq)
+	if vRec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 for wrong 2fa code, got %d", vRec.Code)
+	}
+
+	// 5. Verify with correct code -> should succeed with session token and cookie
+	vReqBody, _ = json.Marshal(Verify2FARequest{ChallengeID: loginResp.ChallengeID, Code: lastSentCode})
+	vReq = httptest.NewRequest(http.MethodPost, "/api/auth/2fa", bytes.NewReader(vReqBody))
+	vRec = httptest.NewRecorder()
+	router.ServeHTTP(vRec, vReq)
+	if vRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 for valid 2fa code, got %d: %s", vRec.Code, vRec.Body.String())
+	}
+
+	var finalResp LoginResponse
+	_ = json.Unmarshal(vRec.Body.Bytes(), &finalResp)
+	if finalResp.Token == "" {
+		t.Fatal("expected session token upon successful 2FA verification")
+	}
+
+	// 6. Access protected route with the 2FA-issued token
+	meReq := httptest.NewRequest(http.MethodGet, "/api/auth/me", nil)
+	meReq.Header.Set("Authorization", "Bearer "+finalResp.Token)
+	meRec := httptest.NewRecorder()
+	router.ServeHTTP(meRec, meReq)
+	if meRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 for /api/auth/me with 2fa token, got %d", meRec.Code)
+	}
+
+	// 7. Test Resend 2FA
+	loginReq2 := httptest.NewRequest(http.MethodPost, "/api/auth/login", bytes.NewReader([]byte(`{"username":"admin","password":"initpassword"}`)))
+	loginRec2 := httptest.NewRecorder()
+	router.ServeHTTP(loginRec2, loginReq2)
+	var loginResp2 LoginResponse
+	_ = json.Unmarshal(loginRec2.Body.Bytes(), &loginResp2)
+
+	firstCode := lastSentCode
+	resendBody, _ := json.Marshal(Resend2FARequest{ChallengeID: loginResp2.ChallengeID})
+	resendReq := httptest.NewRequest(http.MethodPost, "/api/auth/2fa/resend", bytes.NewReader(resendBody))
+	resendRec := httptest.NewRecorder()
+	router.ServeHTTP(resendRec, resendReq)
+	if resendRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 for 2fa resend, got %d: %s", resendRec.Code, resendRec.Body.String())
+	}
+	if lastSentCode == "" {
+		t.Fatal("expected resent code in Telegram")
+	}
+	_ = firstCode
+}

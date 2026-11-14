@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -191,5 +192,42 @@ func TestControlServer_AlertRelay_AuthRequired(t *testing.T) {
 
 	if resp.StatusCode != http.StatusUnauthorized {
 		t.Errorf("expected 401 Unauthorized for unauthenticated relay, got %d", resp.StatusCode)
+	}
+}
+
+func TestAlertManager_Send2FACode(t *testing.T) {
+	dir := t.TempDir()
+	st, err := store.Open(context.Background(), filepath.Join(dir, "alert_2fa_test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+
+	ctx := context.Background()
+	_ = st.SetSetting(ctx, "telegram_bot_token", "123:TOKEN")
+	_ = st.SetSetting(ctx, "telegram_chat_id", "55555")
+
+	var receivedText string
+	mockTg := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var payload map[string]string
+		_ = json.NewDecoder(r.Body).Decode(&payload)
+		receivedText = payload["text"]
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}))
+	defer mockTg.Close()
+
+	sender := NewTelegramSender(mockTg.URL, 2*time.Second)
+	mgr := NewAlertManager(AlertManagerConfig{
+		Store:  st,
+		Sender: sender,
+	})
+
+	if err := mgr.Send2FACode(ctx, "849201"); err != nil {
+		t.Fatalf("Send2FACode failed: %v", err)
+	}
+
+	if receivedText == "" || !strings.Contains(receivedText, "849201") {
+		t.Errorf("expected 2FA text to contain code '849201', got: %s", receivedText)
 	}
 }

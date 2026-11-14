@@ -127,3 +127,10 @@ export interface StartSoakRequest {
   probe_interval_sec?: number;
   notes?: string;
 }
+
+export interface LoginResponse {
+  requires_2fa: boolean;
+  challenge_id?: string;
+  token?: string;
+  username?: string;
+}

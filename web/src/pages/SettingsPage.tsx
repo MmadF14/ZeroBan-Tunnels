@@ -14,6 +14,7 @@ export const SettingsPage: React.FC = () => {
 
   // Telegram states
   const [telegramEnabled, setTelegramEnabled] = useState(false);
+  const [telegram2FAEnabled, setTelegram2FAEnabled] = useState(false);
   const [botToken, setBotToken] = useState('');
   const [chatId, setChatId] = useState('');
   const [tgLoading, setTgLoading] = useState(false);
@@ -30,6 +31,7 @@ export const SettingsPage: React.FC = () => {
   useEffect(() => {
     api.getSettings().then((s) => {
       setTelegramEnabled(s.telegram_enabled === 'true' || s.telegram_enabled === '1');
+      setTelegram2FAEnabled(s.telegram_2fa_enabled === 'true' || s.telegram_2fa_enabled === '1');
       setBotToken(s.telegram_bot_token || '');
       setChatId(s.telegram_chat_id || '');
     }).catch(console.error);
@@ -62,10 +64,18 @@ export const SettingsPage: React.FC = () => {
     setTgLoading(true);
     setTgError('');
     setTgMessage('');
+
+    if (telegram2FAEnabled && (!botToken.trim() || !chatId.trim())) {
+      setTgError(lang === 'fa' ? 'جهت فعال‌سازی ورود دو مرحله‌ای، توکن ربات و شناسه چت تلگرام الزامی است.' : 'Bot Token and Chat ID are required to enable 2FA.');
+      setTgLoading(false);
+      return;
+    }
+
     try {
       await api.updateSetting('telegram_enabled', telegramEnabled ? 'true' : 'false');
       await api.updateSetting('telegram_bot_token', botToken);
       await api.updateSetting('telegram_chat_id', chatId);
+      await api.updateSetting('telegram_2fa_enabled', telegram2FAEnabled ? 'true' : 'false');
       setTgMessage('تنظیمات تلگرام با موفقیت ذخیره شد.');
     } catch (err: any) {
       setTgError(err.message || 'خطا در ذخیره تنظیمات تلگرام');
@@ -275,6 +285,26 @@ export const SettingsPage: React.FC = () => {
               placeholder="123456789 or -100..."
               className="w-full bg-dark-surface border border-dark-border rounded-xl px-3.5 py-2 text-xs font-mono text-slate-100 outline-none"
             />
+          </div>
+
+          <div className="pt-2 border-t border-dark-border/40">
+            <div className="flex items-start gap-2.5">
+              <input
+                type="checkbox"
+                id="tg_2fa_enabled"
+                checked={telegram2FAEnabled}
+                onChange={(e) => setTelegram2FAEnabled(e.target.checked)}
+                className="w-4 h-4 mt-0.5 rounded text-cyan-500 bg-dark-surface border-dark-border focus:ring-0"
+              />
+              <div>
+                <label htmlFor="tg_2fa_enabled" className="text-xs font-semibold text-slate-200 cursor-pointer block">
+                  {t.telegram2FA}
+                </label>
+                <p className="text-[11px] text-slate-400 mt-0.5">
+                  {t.telegram2FADesc}
+                </p>
+              </div>
+            </div>
           </div>
 
           {tgError && <p className="text-xs text-rose-400">{tgError}</p>}

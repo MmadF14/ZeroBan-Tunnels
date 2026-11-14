@@ -92,6 +92,21 @@ acceptance check passing. Tick the box when done.
 - [x] **4.7 Telegram alerts** (relay through peer when Telegram unreachable).
 - [x] **4.8 backup/restore** of the DB and certs.
 
-## Phase 5 — extras
-- [ ] WireGuard method · inner GRE/VXLAN over a carrier · more udp profiles · FEC ·
-  Prometheus `/metrics` · Telegram 2FA.
+## Phase 5 — security & authentication extras
+
+- [x] **5.1 Telegram 2FA.** One-time passcode (OTP) two-factor authentication via Telegram bot
+  with automatic peer relay fallback; 6-digit verification challenge on panel login, resend
+  throttling, brute-force guard, and Settings toggle.
+
+## Phase 6 — multi-panel feature integration (C-Tunnel, Gost-Manager, RatholeEngine)
+
+- [ ] **6.1 WebSocket + CDN carrier.** Reverse-proxy and Cloudflare CDN-friendly carrier transport
+  with early TLS termination and HTTP upgrade tunneling (inspired by C-Tunnel / Gost).
+- [ ] **6.2 Anti-DPI transports (Shadowsocks / obfs4 / KCP).** Pluggable obfuscated transport carriers
+  for hostile networks with active DPI probing (inspired by Gost-Tunnel-Manager).
+- [ ] **6.3 Rathole-style high-performance NAT traversal & multiplexing.** Low-latency multiplexed
+  stream carrier with heartbeats and auto-reconnect (inspired by RatholeEngine).
+- [ ] **6.4 Multi-hop relay chaining.** Forwarding traffic through an intermediate bounce node
+  (Iran -> Relay Kharej -> Target Kharej).
+- [ ] **6.5 Real-time log streaming & interactive traffic topology graph.** WebSocket live log stream
+  and graphical node connection visualizer in panel (inspired by Tunnel-Panel).

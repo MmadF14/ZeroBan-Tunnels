@@ -173,6 +173,43 @@ func (m *AlertManager) SendAlert(ctx context.Context, title, message string) err
 	return fmt.Errorf("direct failed: %v; relay failed: %w", directErr, relayErr)
 }
 
+// Send2FACode delivers a one-time verification code for panel 2FA authentication.
+// It tries direct delivery first, and falls back to peer relay if Telegram is censored.
+func (m *AlertManager) Send2FACode(ctx context.Context, code string) error {
+	settings, err := m.store.ListSettings(ctx)
+	if err != nil {
+		return fmt.Errorf("alerts: get settings: %w", err)
+	}
+
+	botToken := settings["telegram_bot_token"]
+	chatID := settings["telegram_chat_id"]
+	if botToken == "" || chatID == "" {
+		return errors.New("telegram bot_token or chat_id is missing")
+	}
+
+	formattedText := fmt.Sprintf("🔐 <b>[ZeroBan Security]</b>\n\nYour 2FA verification code is:\n\n<code>%s</code>\n\n<i>Valid for 3 minutes. Do not share this code with anyone.</i>",
+		escapeHTML(code),
+	)
+
+	// 1. Attempt direct send
+	directErr := m.sender.Send(ctx, botToken, chatID, formattedText, "HTML")
+	if directErr == nil {
+		m.logger.Info("2FA verification code delivered directly via telegram")
+		return nil
+	}
+
+	m.logger.Warn("direct telegram 2FA delivery failed, attempting peer relay", "err", directErr)
+
+	// 2. Attempt relay through peer
+	relayErr := m.relayThroughPeers(ctx, botToken, chatID, formattedText)
+	if relayErr == nil {
+		m.logger.Info("2FA verification code delivered successfully via peer relay")
+		return nil
+	}
+
+	return fmt.Errorf("direct failed: %v; relay failed: %w", directErr, relayErr)
+}
+
 func (m *AlertManager) relayThroughPeers(ctx context.Context, botToken, chatID, text string) error {
 	tunnels, err := m.store.ListTunnels(ctx)
 	if err != nil {
