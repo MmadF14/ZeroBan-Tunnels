@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"strings"
 	"sync"
 	"time"
 
@@ -35,10 +36,11 @@ type BanReport struct {
 
 // ControlServerConfig configures the control API server.
 type ControlServerConfig struct {
-	TunnelName string
-	Role       config.Role
-	Secret     []byte
-	ListenAddr string
+	TunnelName  string
+	Role        config.Role
+	Secret      []byte
+	ListenAddr  string
+	TelegramURL string // optional override for tests; defaults to "https://api.telegram.org"
 }
 
 // ControlServer hosts the authenticated mutual agent API.
@@ -70,6 +72,7 @@ func NewControlServer(cfg ControlServerConfig, counters CountersProvider, banChe
 	mux.HandleFunc("/v1/clock", s.authMiddleware(s.handleClock))
 	mux.HandleFunc("/v1/counters", s.authMiddleware(s.handleCounters))
 	mux.HandleFunc("/v1/ban-check", s.authMiddleware(s.handleBanCheck))
+	mux.HandleFunc("/v1/alert-relay", s.authMiddleware(s.handleAlertRelay))
 
 	s.server = &http.Server{
 		Handler:      mux,
@@ -264,4 +267,81 @@ func (s *ControlServer) handleBanCheck(w http.ResponseWriter, r *http.Request, b
 
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(rep)
+}
+
+// AlertRelayRequest contains parameters for relaying a Telegram alert.
+type AlertRelayRequest struct {
+	BotToken  string `json:"bot_token"`
+	ChatID    string `json:"chat_id"`
+	Text      string `json:"text"`
+	ParseMode string `json:"parse_mode,omitempty"`
+}
+
+// AlertRelayResponse is returned by /v1/alert-relay.
+type AlertRelayResponse struct {
+	Success bool   `json:"success"`
+	Error   string `json:"error,omitempty"`
+}
+
+func (s *ControlServer) handleAlertRelay(w http.ResponseWriter, r *http.Request, body []byte) {
+	if r.Method != http.MethodPost {
+		http.Error(w, `{"error":"method not allowed"}`, http.StatusMethodNotAllowed)
+		return
+	}
+	var req AlertRelayRequest
+	if err := json.Unmarshal(body, &req); err != nil {
+		http.Error(w, `{"error":"invalid json body"}`, http.StatusBadRequest)
+		return
+	}
+	if req.BotToken == "" || req.ChatID == "" || req.Text == "" {
+		http.Error(w, `{"error":"bot_token, chat_id, and text are required"}`, http.StatusBadRequest)
+		return
+	}
+
+	tgBase := s.cfg.TelegramURL
+	if tgBase == "" {
+		tgBase = "https://api.telegram.org"
+	}
+	tgURL := fmt.Sprintf("%s/bot%s/sendMessage", strings.TrimRight(tgBase, "/"), req.BotToken)
+
+	payload := map[string]string{
+		"chat_id": req.ChatID,
+		"text":    req.Text,
+	}
+	if req.ParseMode != "" {
+		payload["parse_mode"] = req.ParseMode
+	}
+	payloadBytes, _ := json.Marshal(payload)
+
+	httpReq, err := http.NewRequestWithContext(r.Context(), http.MethodPost, tgURL, bytes.NewReader(payloadBytes))
+	if err != nil {
+		s.logger.Error("failed to create telegram request", slog.String("err", err.Error()))
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(AlertRelayResponse{Success: false, Error: err.Error()})
+		return
+	}
+	httpReq.Header.Set("Content-Type", "application/json")
+
+	client := &http.Client{Timeout: 5 * time.Second}
+	resp, err := client.Do(httpReq)
+	if err != nil {
+		s.logger.Warn("telegram relay request failed", slog.String("err", err.Error()))
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(AlertRelayResponse{Success: false, Error: err.Error()})
+		return
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		respBody, _ := io.ReadAll(resp.Body)
+		errStr := fmt.Sprintf("telegram api returned HTTP %d: %s", resp.StatusCode, string(respBody))
+		s.logger.Warn("telegram relay api error", slog.String("err", errStr))
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(AlertRelayResponse{Success: false, Error: errStr})
+		return
+	}
+
+	s.logger.Info("relayed telegram alert successfully", slog.String("chat_id", req.ChatID))
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(AlertRelayResponse{Success: true})
 }

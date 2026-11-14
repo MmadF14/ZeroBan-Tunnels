@@ -87,6 +87,27 @@ func (c *ControlClient) BanCheck(ctx context.Context, peerIP netip.Addr) (*BanRe
 	return &resp, nil
 }
 
+// RelayAlert forwards a Telegram alert message through the remote peer's control endpoint.
+func (c *ControlClient) RelayAlert(ctx context.Context, botToken, chatID, text, parseMode string) (*AlertRelayResponse, error) {
+	reqBody := AlertRelayRequest{
+		BotToken:  botToken,
+		ChatID:    chatID,
+		Text:      text,
+		ParseMode: parseMode,
+	}
+	bodyBytes, err := json.Marshal(reqBody)
+	if err != nil {
+		return nil, fmt.Errorf("marshal alert relay request: %w", err)
+	}
+
+	var resp AlertRelayResponse
+	err = c.doRequest(ctx, http.MethodPost, "/v1/alert-relay", bodyBytes, &resp)
+	if err != nil {
+		return nil, err
+	}
+	return &resp, nil
+}
+
 func (c *ControlClient) doRequest(ctx context.Context, method, path string, body []byte, dest any) error {
 	url := c.baseURL + path
 	var bodyReader io.Reader

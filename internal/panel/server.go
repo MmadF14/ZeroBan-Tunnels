@@ -35,6 +35,7 @@ type ServerConfig struct {
 	Store       *store.Store
 	FwdMgr      *forward.Manager
 	SoakRunner  *diag.SoakRunner
+	AlertMgr    *agent.AlertManager
 	PathPrefix  string
 	ListenAddr  string
 	TLSCertFile string
@@ -49,6 +50,7 @@ type Server struct {
 	store      *store.Store
 	fwdMgr     *forward.Manager
 	soakRunner *diag.SoakRunner
+	alertMgr   *agent.AlertManager
 	sessionMgr *SessionManager
 	limiter    *LoginRateLimiter
 	logger     *slog.Logger
@@ -73,11 +75,20 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		soakRunner = diag.NewSoakRunner(cfg.Store, cfg.Logger)
 	}
 
+	alertMgr := cfg.AlertMgr
+	if alertMgr == nil {
+		alertMgr = agent.NewAlertManager(agent.AlertManagerConfig{
+			Store:  cfg.Store,
+			Logger: cfg.Logger,
+		})
+	}
+
 	s := &Server{
 		cfg:        cfg,
 		store:      cfg.Store,
 		fwdMgr:     cfg.FwdMgr,
 		soakRunner: soakRunner,
+		alertMgr:   alertMgr,
 		sessionMgr: NewSessionManager(cfg.SessionTTL),
 		limiter:    NewLoginRateLimiter(DefaultMaxLoginAttempts, DefaultLockoutDuration),
 		logger:     cfg.Logger.With(slog.String("subsystem", "panel")),
@@ -142,6 +153,7 @@ func (s *Server) setupRoutes() {
 			pr.Get("/api/settings", s.handleGetSettings)
 			pr.Put("/api/settings", s.handleUpdateSetting)
 			pr.Put("/api/settings/password", s.handleUpdatePassword)
+			pr.Post("/api/settings/test-alert", s.handleTestAlert)
 
 			// Preview / Apply / Verify
 			pr.Post("/api/preview", s.handlePreview)
@@ -920,6 +932,20 @@ func (s *Server) handleUpdatePassword(w http.ResponseWriter, r *http.Request) {
 	}
 
 	s.writeJSON(w, http.StatusOK, map[string]string{"message": "password updated successfully"})
+}
+
+func (s *Server) handleTestAlert(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+
+	if err := s.alertMgr.SendAlert(ctx, "Test Alert", "ZeroBan-Tunnels alert test. Notification system is working properly."); err != nil {
+		s.writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	s.writeJSON(w, http.StatusOK, map[string]string{
+		"status":  "ok",
+		"message": "Test alert sent successfully",
+	})
 }
 
 // --- Preview / Apply / Verify Handlers ---

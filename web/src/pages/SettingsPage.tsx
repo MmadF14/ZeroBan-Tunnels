@@ -1,7 +1,7 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useLanguage } from '../context/LanguageContext';
 import { api } from '../api/client';
-import { Settings, Lock, Languages, Check, ShieldCheck } from 'lucide-react';
+import { Settings, Lock, Languages, Check, ShieldCheck, Send, Bell } from 'lucide-react';
 
 export const SettingsPage: React.FC = () => {
   const { t, lang, setLang } = useLanguage();
@@ -11,6 +11,23 @@ export const SettingsPage: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
+
+  // Telegram states
+  const [telegramEnabled, setTelegramEnabled] = useState(false);
+  const [botToken, setBotToken] = useState('');
+  const [chatId, setChatId] = useState('');
+  const [tgLoading, setTgLoading] = useState(false);
+  const [tgTesting, setTgTesting] = useState(false);
+  const [tgMessage, setTgMessage] = useState('');
+  const [tgError, setTgError] = useState('');
+
+  useEffect(() => {
+    api.getSettings().then((s) => {
+      setTelegramEnabled(s.telegram_enabled === 'true' || s.telegram_enabled === '1');
+      setBotToken(s.telegram_bot_token || '');
+      setChatId(s.telegram_chat_id || '');
+    }).catch(console.error);
+  }, []);
 
   const handleChangePassword = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -31,6 +48,37 @@ export const SettingsPage: React.FC = () => {
       setError(err.message || 'خطا در تغییر رمز عبور');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleSaveTelegram = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setTgLoading(true);
+    setTgError('');
+    setTgMessage('');
+    try {
+      await api.updateSetting('telegram_enabled', telegramEnabled ? 'true' : 'false');
+      await api.updateSetting('telegram_bot_token', botToken);
+      await api.updateSetting('telegram_chat_id', chatId);
+      setTgMessage('تنظیمات تلگرام با موفقیت ذخیره شد.');
+    } catch (err: any) {
+      setTgError(err.message || 'خطا در ذخیره تنظیمات تلگرام');
+    } finally {
+      setTgLoading(false);
+    }
+  };
+
+  const handleTestAlert = async () => {
+    setTgTesting(true);
+    setTgError('');
+    setTgMessage('');
+    try {
+      await api.sendTestAlert();
+      setTgMessage(t.testAlertSent);
+    } catch (err: any) {
+      setTgError(err.message || 'خطا در ارسال پیام تستی');
+    } finally {
+      setTgTesting(false);
     }
   };
 
@@ -127,6 +175,77 @@ export const SettingsPage: React.FC = () => {
               className="px-5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 disabled:opacity-50 text-white font-semibold text-xs"
             >
               {loading ? 'در حال ثبت...' : t.save}
+            </button>
+          </div>
+        </form>
+      </div>
+
+      {/* Telegram Alerts Card */}
+      <div className="glass-panel p-6 rounded-2xl space-y-4">
+        <h3 className="text-base font-bold text-slate-100 flex items-center gap-2">
+          <Bell className="w-4 h-4 text-cyan-400" />
+          <span>{t.telegramAlerts}</span>
+        </h3>
+        <p className="text-xs text-slate-400">
+          {t.telegramDesc}
+        </p>
+
+        <form onSubmit={handleSaveTelegram} className="space-y-4 pt-1">
+          <div className="flex items-center gap-2.5">
+            <input
+              type="checkbox"
+              id="tg_enabled"
+              checked={telegramEnabled}
+              onChange={(e) => setTelegramEnabled(e.target.checked)}
+              className="w-4 h-4 rounded text-emerald-500 bg-dark-surface border-dark-border focus:ring-0"
+            />
+            <label htmlFor="tg_enabled" className="text-xs font-semibold text-slate-200 cursor-pointer">
+              {t.enableTelegram}
+            </label>
+          </div>
+
+          <div>
+            <label className="text-xs text-slate-400 block mb-1">{t.telegramBotToken}</label>
+            <input
+              type="text"
+              value={botToken}
+              onChange={(e) => setBotToken(e.target.value)}
+              placeholder="123456789:ABCdef..."
+              className="w-full bg-dark-surface border border-dark-border rounded-xl px-3.5 py-2 text-xs font-mono text-slate-100 outline-none"
+            />
+          </div>
+
+          <div>
+            <label className="text-xs text-slate-400 block mb-1">{t.telegramChatId}</label>
+            <input
+              type="text"
+              value={chatId}
+              onChange={(e) => setChatId(e.target.value)}
+              placeholder="123456789 or -100..."
+              className="w-full bg-dark-surface border border-dark-border rounded-xl px-3.5 py-2 text-xs font-mono text-slate-100 outline-none"
+            />
+          </div>
+
+          {tgError && <p className="text-xs text-rose-400">{tgError}</p>}
+          {tgMessage && <p className="text-xs text-emerald-400">{tgMessage}</p>}
+
+          <div className="flex items-center justify-between pt-2">
+            <button
+              type="button"
+              onClick={handleTestAlert}
+              disabled={tgTesting || !botToken || !chatId}
+              className="px-4 py-2 rounded-xl bg-dark-surface hover:bg-dark-card border border-dark-border disabled:opacity-50 text-slate-200 font-semibold text-xs flex items-center gap-1.5 transition-all"
+            >
+              <Send className="w-3.5 h-3.5" />
+              <span>{tgTesting ? 'در حال ارسال تست...' : t.sendTestAlert}</span>
+            </button>
+
+            <button
+              type="submit"
+              disabled={tgLoading}
+              className="px-5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 disabled:opacity-50 text-white font-semibold text-xs"
+            >
+              {tgLoading ? 'در حال ثبت...' : t.save}
             </button>
           </div>
         </form>

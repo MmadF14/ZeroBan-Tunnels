@@ -84,6 +84,13 @@ export const fa = {
   language: 'زبان / Language',
   persian: 'فارسی',
   english: 'English',
+  telegramAlerts: 'هشدارهای تلگرام (Telegram Alerts)',
+  telegramDesc: 'ارسال اعلان قطعی، تغییر وضعیت، فیلتر شدن پورت و فیل‌اور از طریق ربات تلگرام (با قابلیت رله خودکار از سرور خارج در صورت فیلتر بودن تلگرام در ایران).',
+  telegramBotToken: 'توکن ربات تلگرام (Bot Token)',
+  telegramChatId: 'شناسه چت یا کاربر (Chat ID)',
+  enableTelegram: 'فعال‌سازی ارسال اعلان به تلگرام',
+  sendTestAlert: 'ارسال پیام تستی',
+  testAlertSent: 'پیام تستی با موفقیت ارسال شد!',
   save: 'ذخیره تغییرات',
   cancel: 'انصراف',
 };

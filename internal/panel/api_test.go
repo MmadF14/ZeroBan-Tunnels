@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/MmadF14/zeroban-tunnels/internal/agent"
 	"github.com/MmadF14/zeroban-tunnels/internal/config"
 	"github.com/MmadF14/zeroban-tunnels/internal/store"
 )
@@ -97,6 +98,7 @@ func TestAuthRequiredOnEveryRoute(t *testing.T) {
 		{http.MethodGet, "/api/settings"},
 		{http.MethodPut, "/api/settings"},
 		{http.MethodPut, "/api/settings/password"},
+		{http.MethodPost, "/api/settings/test-alert"},
 		{http.MethodPost, "/api/preview"},
 		{http.MethodPost, "/api/apply"},
 		{http.MethodPost, "/api/verify"},
@@ -484,5 +486,55 @@ func TestSoakAPI(t *testing.T) {
 	_ = json.Unmarshal(rec.Body.Bytes(), &items)
 	if len(items) != 0 {
 		t.Fatalf("expected 0 items after delete, got %d", len(items))
+	}
+}
+
+func TestAlertAPI(t *testing.T) {
+	srv, st := setupTestServer(t, "")
+	router := srv.Router()
+
+	session, err := srv.sessionMgr.CreateSession("admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	authReq := func(method, path string, body any) *httptest.ResponseRecorder {
+		var buf bytes.Buffer
+		if body != nil {
+			_ = json.NewEncoder(&buf).Encode(body)
+		}
+		req := httptest.NewRequest(method, path, &buf)
+		req.Header.Set("Authorization", "Bearer "+session.Token)
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		return rec
+	}
+
+	// 1. Without telegram enabled, SendAlert is a no-op / returns 200
+	rec := authReq(http.MethodPost, "/api/settings/test-alert", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 for test alert when disabled, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	// 2. Enable telegram with mock sender
+	mockTg := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}))
+	defer mockTg.Close()
+
+	_ = st.SetSetting(context.Background(), "telegram_enabled", "true")
+	_ = st.SetSetting(context.Background(), "telegram_bot_token", "123:TOKEN")
+	_ = st.SetSetting(context.Background(), "telegram_chat_id", "55555")
+
+	srv.alertMgr = agent.NewAlertManager(agent.AlertManagerConfig{
+		Store:  st,
+		Sender: agent.NewTelegramSender(mockTg.URL, 2*time.Second),
+	})
+
+	rec = authReq(http.MethodPost, "/api/settings/test-alert", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 for test alert when enabled, got %d: %s", rec.Code, rec.Body.String())
 	}
 }

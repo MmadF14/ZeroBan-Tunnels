@@ -196,6 +196,19 @@ class ApiClient {
     return this.request<Record<string, string>>('/api/settings');
   }
 
+  async updateSetting(key: string, value: string): Promise<any> {
+    return this.request('/api/settings', {
+      method: 'PUT',
+      body: JSON.stringify({ key, value }),
+    });
+  }
+
+  async sendTestAlert(): Promise<{ status: string; message: string }> {
+    return this.request<{ status: string; message: string }>('/api/settings/test-alert', {
+      method: 'POST',
+    });
+  }
+
   async updatePassword(oldPassword: string, newPassword: string) {
     return this.request('/api/settings/password', {
       method: 'PUT',

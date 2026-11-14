@@ -89,7 +89,7 @@ acceptance check passing. Tick the box when done.
   *Check:* netns test with two kharej peers: flows split; peer A hits its budget → new flows
   go only to B.
 - [x] **4.6 soak test** runner + results page.
-- [ ] **4.7 Telegram alerts** (relay through peer when Telegram unreachable).
+- [x] **4.7 Telegram alerts** (relay through peer when Telegram unreachable).
 - [ ] **4.8 backup/restore** of the DB and certs.
 
 ## Phase 5 — extras

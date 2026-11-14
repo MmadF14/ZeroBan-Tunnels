@@ -84,6 +84,13 @@ export const en = {
   language: 'Language / زبان',
   persian: 'فارسی',
   english: 'English',
+  telegramAlerts: 'Telegram Alerts',
+  telegramDesc: 'Send notifications for tunnel events, failovers, and bans via Telegram Bot (with automatic peer relay if Telegram API is censored locally).',
+  telegramBotToken: 'Telegram Bot Token',
+  telegramChatId: 'Target Chat ID',
+  enableTelegram: 'Enable Telegram Notifications',
+  sendTestAlert: 'Send Test Alert',
+  testAlertSent: 'Test alert sent successfully!',
   save: 'Save Changes',
   cancel: 'Cancel',
 };
