@@ -97,7 +97,7 @@ export const DiagnosticsPage: React.FC = () => {
   const loadSoakResults = async () => {
     try {
       const res = await api.listSoak();
-      setSoakResults(res);
+      setSoakResults(Array.isArray(res) ? res : []);
     } catch (err: any) {
       console.error('Failed to load soak results', err);
     }

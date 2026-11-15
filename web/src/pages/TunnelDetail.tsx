@@ -26,8 +26,9 @@ export const TunnelDetail: React.FC<TunnelDetailProps> = ({ tunnel, onBack, onRe
           api.listForwards(tunnel.id).catch(() => []),
           api.getHealth().catch(() => []),
         ]);
-        setForwards(fwds);
-        const match = hlths.find((h) => h.tunnel_id === tunnel.id);
+        setForwards(Array.isArray(fwds) ? fwds : []);
+        const safeHlths = Array.isArray(hlths) ? hlths : [];
+        const match = safeHlths.find((h) => h.tunnel_id === tunnel.id);
         if (match) setHealth(match);
       } catch (err) {
         console.error(err);

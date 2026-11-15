@@ -29,10 +29,10 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectTunnel, onNavigate
           api.listEvents(10).catch(() => []),
           api.listForwards().catch(() => []),
         ]);
-        setTunnels(tunData);
-        setHealthList(hlthData);
-        setEvents(evData);
-        setForwards(fwdData);
+        setTunnels(Array.isArray(tunData) ? tunData : []);
+        setHealthList(Array.isArray(hlthData) ? hlthData : []);
+        setEvents(Array.isArray(evData) ? evData : []);
+        setForwards(Array.isArray(fwdData) ? fwdData : []);
       } finally {
         setLoading(false);
       }
@@ -40,7 +40,12 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectTunnel, onNavigate
     fetchData();
   }, []);
 
-  const activeCount = tunnels.filter((t) => t.enabled).length;
+  const safeTunnels = Array.isArray(tunnels) ? tunnels : [];
+  const safeHealthList = Array.isArray(healthList) ? healthList : [];
+  const safeEvents = Array.isArray(events) ? events : [];
+  const safeForwards = Array.isArray(forwards) ? forwards : [];
+
+  const activeCount = safeTunnels.filter((t) => t.enabled).length;
 
   return (
     <div className="space-y-6">
@@ -49,7 +54,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectTunnel, onNavigate
         <div className="glass-panel p-5 rounded-2xl flex items-center justify-between">
           <div>
             <p className="text-xs font-medium text-slate-400">{t.activeTunnels}</p>
-            <h3 className="text-2xl font-bold text-slate-100 mt-1">{activeCount} / {tunnels.length}</h3>
+            <h3 className="text-2xl font-bold text-slate-100 mt-1">{activeCount} / {safeTunnels.length}</h3>
           </div>
           <div className="w-11 h-11 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400">
             <Network className="w-5 h-5" />
@@ -60,7 +65,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectTunnel, onNavigate
           <div>
             <p className="text-xs font-medium text-slate-400">{t.healthyTunnels}</p>
             <h3 className="text-2xl font-bold text-emerald-400 mt-1">
-              {healthList.filter((h) => h.healthy).length} OK
+              {safeHealthList.filter((h) => h.healthy).length} OK
             </h3>
           </div>
           <div className="w-11 h-11 rounded-xl bg-cyan-500/10 border border-cyan-500/20 flex items-center justify-center text-cyan-400">
@@ -91,9 +96,9 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectTunnel, onNavigate
 
       {/* Visual Interactive Node Topology Map */}
       <NodeTopology
-        tunnels={tunnels}
-        healthList={healthList}
-        forwards={forwards}
+        tunnels={safeTunnels}
+        healthList={safeHealthList}
+        forwards={safeForwards}
         onSelectTunnel={onSelectTunnel}
       />
 
@@ -109,7 +114,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectTunnel, onNavigate
           </button>
         </div>
 
-        {tunnels.length === 0 ? (
+        {safeTunnels.length === 0 ? (
           <div className="text-center py-10 text-slate-400 text-sm">
             هیچ تانلی تعریف نشده است. برای شروع یک تانل جدید بسازید یا لینک zb:// را وارد کنید.
           </div>
@@ -127,8 +132,8 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectTunnel, onNavigate
                 </tr>
               </thead>
               <tbody className="divide-y divide-dark-border/40">
-                {tunnels.map((tun) => {
-                  const hlth = healthList.find((h) => h.tunnel_id === tun.id);
+                {safeTunnels.map((tun) => {
+                  const hlth = safeHealthList.find((h) => h.tunnel_id === tun.id);
                   return (
                     <tr
                       key={tun.id}
@@ -177,11 +182,11 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectTunnel, onNavigate
           <Clock className="w-4 h-4 text-cyan-400" />
           <span>رویدادهای اخیر سیستم</span>
         </h3>
-        {events.length === 0 ? (
+        {safeEvents.length === 0 ? (
           <p className="text-sm text-slate-400 py-4">رویدادی ثبت نشده است.</p>
         ) : (
           <div className="space-y-3">
-            {events.map((ev) => (
+            {safeEvents.map((ev) => (
               <div
                 key={ev.id}
                 className="p-3 rounded-xl bg-dark-surface/60 border border-dark-border text-xs flex items-center justify-between"

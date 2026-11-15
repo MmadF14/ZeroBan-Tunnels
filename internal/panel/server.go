@@ -633,6 +633,9 @@ func (s *Server) handleListTunnels(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	if tunnels == nil {
+		tunnels = make([]config.Tunnel, 0)
+	}
 	s.writeJSON(w, http.StatusOK, tunnels)
 }
 
@@ -758,6 +761,9 @@ func (s *Server) handleListForwards(w http.ResponseWriter, r *http.Request) {
 				s.writeError(w, http.StatusInternalServerError, err.Error())
 				return
 			}
+			if forwards == nil {
+				forwards = make([]config.Forward, 0)
+			}
 			s.writeJSON(w, http.StatusOK, forwards)
 			return
 		}
@@ -766,6 +772,9 @@ func (s *Server) handleListForwards(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.writeError(w, http.StatusInternalServerError, err.Error())
 		return
+	}
+	if forwards == nil {
+		forwards = make([]config.Forward, 0)
 	}
 	s.writeJSON(w, http.StatusOK, forwards)
 }
@@ -860,7 +869,7 @@ func (s *Server) handleGetHealth(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	var res []TunnelHealthStatus
+	res := make([]TunnelHealthStatus, 0)
 	for _, t := range tunnels {
 		st := TunnelHealthStatus{
 			TunnelID: t.ID,
@@ -894,6 +903,9 @@ func (s *Server) handleListEvents(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.writeError(w, http.StatusInternalServerError, err.Error())
 		return
+	}
+	if events == nil {
+		events = make([]config.Event, 0)
 	}
 	s.writeJSON(w, http.StatusOK, events)
 }

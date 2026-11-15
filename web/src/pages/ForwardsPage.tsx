@@ -27,8 +27,8 @@ export const ForwardsPage: React.FC = () => {
         api.listForwards(),
         api.listTunnels(),
       ]);
-      setForwards(fwds);
-      setTunnels(tuns);
+      setForwards(Array.isArray(fwds) ? fwds : []);
+      setTunnels(Array.isArray(tuns) ? tuns : []);
       if (tuns.length > 0 && tunnelId === 0) {
         setTunnelId(tuns[0].id);
       }

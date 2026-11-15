@@ -23,7 +23,11 @@ export const NodeTopology: React.FC<NodeTopologyProps> = ({
   const [expandedDetails, setExpandedDetails] = useState(false);
 
   // Available tunnels list (props tunnel or tunnels array)
-  const tunnelList = tunnels.length > 0 ? tunnels : propTunnel ? [propTunnel] : [];
+  const safeTunnels = Array.isArray(tunnels) ? tunnels : propTunnel ? [propTunnel] : [];
+  const safeHealthList = Array.isArray(healthList) ? healthList : [];
+  const safeForwards = Array.isArray(forwards) ? forwards : [];
+
+  const tunnelList = safeTunnels;
   const activeTunnel =
     tunnelList.find((t) => t.id === selectedId) ||
     propTunnel ||
@@ -31,11 +35,11 @@ export const NodeTopology: React.FC<NodeTopologyProps> = ({
     null;
 
   const currentHealth = activeTunnel
-    ? healthList.find((h) => h.tunnel_id === activeTunnel.id)
+    ? safeHealthList.find((h) => h.tunnel_id === activeTunnel.id)
     : null;
 
   const activeForwards = activeTunnel
-    ? forwards.filter((f) => f.tunnel_id === activeTunnel.id && f.enabled)
+    ? safeForwards.filter((f) => f.tunnel_id === activeTunnel.id && f.enabled)
     : [];
 
   const multiHopTargets = activeForwards.filter((f) => !!f.target_addr);

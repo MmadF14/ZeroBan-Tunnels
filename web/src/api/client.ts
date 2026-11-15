@@ -89,7 +89,8 @@ class ApiClient {
 
   // Tunnels
   async listTunnels(): Promise<Tunnel[]> {
-    return this.request<Tunnel[]>('/api/tunnels');
+    const res = await this.request<Tunnel[]>('/api/tunnels');
+    return Array.isArray(res) ? res : [];
   }
 
   async getTunnel(id: number): Promise<Tunnel> {
@@ -128,7 +129,8 @@ class ApiClient {
   // Forwards
   async listForwards(tunnelId?: number): Promise<Forward[]> {
     const q = tunnelId ? `?tunnel_id=${tunnelId}` : '';
-    return this.request<Forward[]>(`/api/forwards${q}`);
+    const res = await this.request<Forward[]>(`/api/forwards${q}`);
+    return Array.isArray(res) ? res : [];
   }
 
   async createForward(forward: Partial<Forward>): Promise<Forward> {
@@ -144,11 +146,13 @@ class ApiClient {
 
   // Health & Events
   async getHealth(): Promise<TunnelHealth[]> {
-    return this.request<TunnelHealth[]>('/api/health');
+    const res = await this.request<TunnelHealth[]>('/api/health');
+    return Array.isArray(res) ? res : [];
   }
 
   async listEvents(limit = 100): Promise<SystemEvent[]> {
-    return this.request<SystemEvent[]>(`/api/events?limit=${limit}`);
+    const res = await this.request<SystemEvent[]>(`/api/events?limit=${limit}`);
+    return Array.isArray(res) ? res : [];
   }
 
   // Diagnostics
@@ -187,7 +191,8 @@ class ApiClient {
   // Soak Testing
   async listSoak(method?: Method): Promise<SoakResult[]> {
     const q = method ? `?method=${method}` : '';
-    return this.request<SoakResult[]>(`/api/diag/soak${q}`);
+    const res = await this.request<SoakResult[]>(`/api/diag/soak${q}`);
+    return Array.isArray(res) ? res : [];
   }
 
   async startSoak(req: StartSoakRequest): Promise<SoakResult> {
