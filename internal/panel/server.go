@@ -655,16 +655,69 @@ func (s *Server) handleGetTunnel(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleCreateTunnel(w http.ResponseWriter, r *http.Request) {
-	var t config.Tunnel
-	if err := s.readJSON(r, &t); err != nil {
+	var in TunnelInput
+	if err := s.readJSON(r, &in); err != nil {
 		s.writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
-	if err := s.store.CreateTunnel(r.Context(), &t); err != nil {
+
+	tun, forwardSpecs, err := in.ToTunnel(r.Context(), s.store)
+	if err != nil {
 		s.writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	s.writeJSON(w, http.StatusCreated, t)
+
+	if err := s.store.CreateTunnel(r.Context(), tun); err != nil {
+		s.writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	// Create any specified forward rules
+	for _, spec := range forwardSpecs {
+		f := &config.Forward{
+			TunnelID:   tun.ID,
+			Proto:      config.ProtoTCP,
+			PublicPort: spec.PublicPort,
+			DestPort:   spec.DestPort,
+			Mode:       config.ModePreserveIP,
+			Enabled:    true,
+		}
+		_ = s.store.CreateForward(r.Context(), f)
+	}
+
+	// Auto-detect public host for pairing link if IranAddr is local
+	if tun.Role == config.RoleIran && (tun.IranAddr == "" || tun.IranAddr == "127.0.0.1") {
+		h := r.Host
+		if hostPart, _, err := net.SplitHostPort(h); err == nil {
+			h = hostPart
+		}
+		if h != "" && h != "localhost" && h != "127.0.0.1" && h != "::1" {
+			tun.IranAddr = h
+			_ = s.store.UpdateTunnel(r.Context(), tun)
+		}
+	}
+
+	var linkStr string
+	if link, err := pairing.FromTunnel(tun); err == nil {
+		linkStr, _ = link.Encode()
+	}
+
+	s.writeJSON(w, http.StatusCreated, map[string]any{
+		"id":            tun.ID,
+		"name":          tun.Name,
+		"role":          tun.Role,
+		"method":        tun.Method,
+		"iran_addr":     tun.IranAddr,
+		"port":          tun.Port,
+		"subnet":        tun.Subnet,
+		"mtu":           tun.MTU,
+		"enabled":       tun.Enabled,
+		"link":          linkStr,
+		"backup_method": tun.BackupMethod,
+		"backup_port":   tun.BackupPort,
+		"created_at":    tun.CreatedAt,
+		"updated_at":    tun.UpdatedAt,
+	})
 }
 
 func (s *Server) handleUpdateTunnel(w http.ResponseWriter, r *http.Request) {

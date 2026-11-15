@@ -97,8 +97,8 @@ class ApiClient {
     return this.request<Tunnel>(`/api/tunnels/${id}`);
   }
 
-  async createTunnel(tunnel: Partial<Tunnel>): Promise<Tunnel> {
-    return this.request<Tunnel>('/api/tunnels', {
+  async createTunnel(tunnel: any): Promise<Tunnel & { link?: string }> {
+    return this.request<Tunnel & { link?: string }>('/api/tunnels', {
       method: 'POST',
       body: JSON.stringify(tunnel),
     });

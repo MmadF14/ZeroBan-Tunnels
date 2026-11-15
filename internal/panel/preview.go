@@ -21,7 +21,7 @@ const (
 type MutatingRequest struct {
 	Action   ActionType      `json:"action"`
 	TunnelID int64           `json:"tunnel_id,omitempty"`
-	Tunnel   *config.Tunnel  `json:"tunnel,omitempty"`
+	Tunnel   *TunnelInput    `json:"tunnel,omitempty"`
 	Forward  *config.Forward `json:"forward,omitempty"`
 }
 
@@ -90,13 +90,19 @@ func (s *Server) previewChange(ctx context.Context, req MutatingRequest) (Previe
 		if req.Tunnel == nil {
 			return resp, fmt.Errorf("tunnel object is required")
 		}
-		t := req.Tunnel
+		t, specs, err := req.Tunnel.ToTunnel(ctx, s.store)
+		if err != nil {
+			return resp, err
+		}
 		resp.Description = fmt.Sprintf("Create tunnel %s (%s, %s)", t.Name, t.Role, t.Method)
 		resp.Changes = append(resp.Changes,
 			fmt.Sprintf("Provision TUN device zb-%s with subnet %s (MTU %d)", t.Name, t.Subnet, t.MTU),
 			fmt.Sprintf("Enable and start systemd service zeroban-engine@%s.service", t.Name),
 			fmt.Sprintf("Open firewall port %d/%s if listening", t.Port, t.Method),
 		)
+		for _, sp := range specs {
+			resp.Changes = append(resp.Changes, fmt.Sprintf("Forward port %d -> %d (TCP)", sp.PublicPort, sp.DestPort))
+		}
 
 	case ActionDeleteTunnel:
 		if req.TunnelID == 0 {
@@ -148,10 +154,25 @@ func (s *Server) applyChange(ctx context.Context, req MutatingRequest) (ApplyRes
 		if req.Tunnel == nil {
 			return ApplyResponse{}, fmt.Errorf("tunnel object is required")
 		}
-		if err := s.store.CreateTunnel(ctx, req.Tunnel); err != nil {
+		tun, specs, err := req.Tunnel.ToTunnel(ctx, s.store)
+		if err != nil {
+			return ApplyResponse{}, err
+		}
+		if err := s.store.CreateTunnel(ctx, tun); err != nil {
 			return ApplyResponse{}, fmt.Errorf("create tunnel: %w", err)
 		}
-		return ApplyResponse{Success: true, Message: fmt.Sprintf("tunnel %s created", req.Tunnel.Name)}, nil
+		for _, sp := range specs {
+			f := &config.Forward{
+				TunnelID:   tun.ID,
+				Proto:      config.ProtoTCP,
+				PublicPort: sp.PublicPort,
+				DestPort:   sp.DestPort,
+				Mode:       config.ModePreserveIP,
+				Enabled:    true,
+			}
+			_ = s.store.CreateForward(ctx, f)
+		}
+		return ApplyResponse{Success: true, Message: fmt.Sprintf("tunnel %s created", tun.Name)}, nil
 
 	case ActionDeleteTunnel:
 		t, err := s.store.GetTunnel(ctx, req.TunnelID)

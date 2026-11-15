@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -547,6 +548,11 @@ func TestAlertAPI(t *testing.T) {
 }
 
 func TestBackupAndRestoreAPI(t *testing.T) {
+	tempDir := t.TempDir()
+	tempDB := filepath.Join(tempDir, "zeroban.db")
+	_ = os.WriteFile(tempDB, []byte("sqlite test content"), 0644)
+	t.Setenv("ZEROBAN_DIR", tempDir)
+	t.Setenv("ZEROBAN_DB", tempDB)
 	srv, _ := setupTestServer(t, "")
 	router := srv.Router()
 

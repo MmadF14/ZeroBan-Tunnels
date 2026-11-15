@@ -19,6 +19,11 @@ func CheckTCP(ctx context.Context, target string, timeout time.Duration) TCPChec
 		timeout = 5 * time.Second
 	}
 
+	// Auto-append port if missing
+	if _, _, err := net.SplitHostPort(target); err != nil {
+		target = net.JoinHostPort(target, "443")
+	}
+
 	t0 := time.Now()
 	var d net.Dialer
 	conn, err := d.DialContext(ctx, "tcp", target)
