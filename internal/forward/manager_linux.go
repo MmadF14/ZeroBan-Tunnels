@@ -4,6 +4,7 @@ package forward
 
 import (
 	"context"
+	"net/netip"
 )
 
 // Manager coordinates firewall rules, policy routing, and accounting for tunnels.
