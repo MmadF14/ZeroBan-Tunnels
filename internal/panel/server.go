@@ -886,14 +886,35 @@ func (s *Server) handleGetTunnelPairLink(w http.ResponseWriter, r *http.Request)
 		s.writeError(w, http.StatusNotFound, "tunnel not found")
 		return
 	}
+
+	// Auto-fill or adjust fields for pair link generation
+	if tun.IranAddr == "" || tun.IranAddr == "0.0.0.0" || tun.IranAddr == "127.0.0.1" {
+		host, _, splitErr := net.SplitHostPort(r.Host)
+		if splitErr == nil && host != "" && host != "localhost" && host != "127.0.0.1" {
+			tun.IranAddr = host
+		} else if tun.IranAddr == "" {
+			tun.IranAddr = "127.0.0.1"
+		}
+	}
+	if len(tun.Secret) != config.SecretSize {
+		sec := make([]byte, config.SecretSize)
+		copy(sec, tun.Secret)
+		tun.Secret = sec
+	}
+	if tun.MTU < 576 || tun.MTU > 9000 {
+		tun.MTU = 1420
+	}
+
 	link, err := pairing.FromTunnel(&tun)
 	if err != nil {
-		s.writeError(w, http.StatusInternalServerError, err.Error())
+		s.logger.Error("handleGetTunnelPairLink failed FromTunnel", slog.Int64("id", id), slog.Any("error", err))
+		s.writeError(w, http.StatusInternalServerError, fmt.Sprintf("pairing link generation failed: %v", err))
 		return
 	}
 	encoded, err := link.Encode()
 	if err != nil {
-		s.writeError(w, http.StatusInternalServerError, err.Error())
+		s.logger.Error("handleGetTunnelPairLink failed Encode", slog.Int64("id", id), slog.Any("error", err))
+		s.writeError(w, http.StatusInternalServerError, fmt.Sprintf("pairing link encode failed: %v", err))
 		return
 	}
 	s.writeJSON(w, http.StatusOK, map[string]string{"link": encoded})

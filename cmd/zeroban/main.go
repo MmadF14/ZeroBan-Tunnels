@@ -44,6 +44,7 @@ commands:
   pair <link>    pair this server with a zb:// link (kharej role)
   backup [file]  create a tar.gz backup of database and certificates
   restore <file> restore database and certificates from a tar.gz archive
+  password [pw]  set or reset the panel admin password
   version        print the version
 `
 
@@ -96,6 +97,12 @@ func run(args []string, stdout, stderr io.Writer) int {
 			return usageError(stderr, "restore needs exactly one archive filename")
 		}
 		return report(stderr, cmd, runRestore(rest[0], stdout))
+	case "password":
+		newPass := "admin"
+		if len(rest) >= 1 && rest[0] != "" {
+			newPass = rest[0]
+		}
+		return report(stderr, cmd, runSetPassword(newPass, stdout))
 	case "help", "-h", "--help":
 		fmt.Fprint(stdout, usage)
 		return exitOK
@@ -326,5 +333,28 @@ func runRestore(archivePath string, stdout io.Writer) error {
 		fmt.Fprintf(stdout, "  - %s restored\n", file)
 	}
 	fmt.Fprintln(stdout, "Please restart zeroban service: systemctl restart zeroban")
+	return nil
+}
+
+func runSetPassword(newPass string, stdout io.Writer) error {
+	dbPath := os.Getenv("ZEROBAN_DB")
+	if dbPath == "" {
+		dbPath = "/etc/zeroban/zeroban.db"
+	}
+	ctx := context.Background()
+	st, err := store.Open(ctx, dbPath)
+	if err != nil {
+		return fmt.Errorf("open store at %s: %w", dbPath, err)
+	}
+	defer st.Close()
+
+	hash, err := panel.HashPassword(newPass)
+	if err != nil {
+		return fmt.Errorf("hash password: %w", err)
+	}
+	if err := st.SetSetting(ctx, "password_hash", hash); err != nil {
+		return fmt.Errorf("save password: %w", err)
+	}
+	fmt.Fprintf(stdout, "admin password updated successfully to %q\n", newPass)
 	return nil
 }

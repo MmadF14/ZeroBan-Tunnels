@@ -10,11 +10,12 @@ import (
 	"syscall"
 
 	"github.com/MmadF14/zeroban-tunnels/internal/carrier"
+	"github.com/MmadF14/zeroban-tunnels/internal/carrier/kerneltun"
+	"github.com/MmadF14/zeroban-tunnels/internal/carrier/rathole"
+	"github.com/MmadF14/zeroban-tunnels/internal/carrier/ssaead"
 	"github.com/MmadF14/zeroban-tunnels/internal/carrier/tlsrev"
 	"github.com/MmadF14/zeroban-tunnels/internal/carrier/udpaead"
 	"github.com/MmadF14/zeroban-tunnels/internal/carrier/wscdn"
-	"github.com/MmadF14/zeroban-tunnels/internal/carrier/ssaead"
-	"github.com/MmadF14/zeroban-tunnels/internal/carrier/rathole"
 	"github.com/MmadF14/zeroban-tunnels/internal/config"
 	"github.com/MmadF14/zeroban-tunnels/internal/engine"
 	"github.com/MmadF14/zeroban-tunnels/internal/store"
@@ -133,6 +134,33 @@ func runEngine(name string) error {
 			Port:       t.EffectivePort(),
 			Secret:     t.Secret,
 			Profile:    t.Profile,
+		}, logger)
+	case config.MethodWireGuard,
+		config.Method6to4,
+		config.Method6to4GRE,
+		config.MethodSIT,
+		config.MethodIPIP,
+		config.MethodGRE,
+		config.MethodIP6GRE,
+		config.MethodIPIP6,
+		config.MethodIP6IP6,
+		config.MethodXFRMIPsec,
+		config.MethodFOUGRE,
+		config.MethodGUEIPIP,
+		config.MethodECMPLanes,
+		config.MethodEoIP,
+		config.MethodGRETAP,
+		config.MethodIP6GRETAP,
+		config.MethodVXLAN:
+		c, err = kerneltun.New(kerneltun.Config{
+			TunnelName: t.Name,
+			Method:     t.EffectiveMethod(),
+			Role:       t.Role,
+			RemoteAddr: t.EffectiveAddr(),
+			Port:       t.EffectivePort(),
+			Secret:     t.Secret,
+			Subnet:     t.Subnet,
+			MTU:        t.MTU,
 		}, logger)
 	default:
 		return fmt.Errorf("unsupported tunnel method: %s", t.Method)

@@ -14,11 +14,33 @@ const (
 type Method string
 
 const (
+	// Encrypted & Anti-DPI carriers
 	MethodUDPAEAD Method = "udp-aead"
 	MethodTLSRev  Method = "tls-rev"
 	MethodWSCDN   Method = "ws-cdn"
 	MethodSSAEAD  Method = "ss-aead"
 	MethodRathole Method = "rathole"
+
+	// L3 Linux Direct & Kernel tunnels
+	Method6to4      Method = "6to4"
+	Method6to4GRE   Method = "6to4-gre"
+	MethodSIT       Method = "sit"
+	MethodIPIP      Method = "ipip"
+	MethodGRE       Method = "gre"
+	MethodIP6GRE    Method = "ip6gre"
+	MethodIPIP6     Method = "ipip6"
+	MethodIP6IP6    Method = "ip6ip6"
+	MethodWireGuard Method = "wireguard"
+	MethodXFRMIPsec Method = "xfrm-ipsec"
+	MethodFOUGRE    Method = "fou-gre"
+	MethodGUEIPIP   Method = "gue-ipip"
+	MethodECMPLanes Method = "ecmp-lanes"
+
+	// L2 Ethernet tunnels
+	MethodEoIP      Method = "eoip"
+	MethodGRETAP    Method = "gretap"
+	MethodIP6GRETAP Method = "ip6gretap"
+	MethodVXLAN     Method = "vxlan"
 )
 
 // Proto is a forwarded transport protocol.

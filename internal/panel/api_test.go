@@ -395,6 +395,76 @@ func TestTunnelsAndForwardsCRUD(t *testing.T) {
 	}
 }
 
+func TestKernelTunnelsCRUD(t *testing.T) {
+	srv, _ := setupTestServer(t, "")
+	router := srv.Router()
+
+	session, err := srv.sessionMgr.CreateSession("admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	authReq := func(method, path string, body any) *httptest.ResponseRecorder {
+		var buf bytes.Buffer
+		if body != nil {
+			_ = json.NewEncoder(&buf).Encode(body)
+		}
+		req := httptest.NewRequest(method, path, &buf)
+		req.Header.Set("Authorization", "Bearer "+session.Token)
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		return rec
+	}
+
+	kernelMethods := []config.Method{
+		config.MethodWireGuard,
+		config.Method6to4,
+		config.MethodGRE,
+		config.MethodVXLAN,
+		config.MethodEoIP,
+	}
+
+	for i, m := range kernelMethods {
+		tunInput := TunnelInput{
+			Name:         fmt.Sprintf("k-%s-%d", string(m)[:2], i),
+			Role:         config.RoleIran,
+			Method:       m,
+			IranAddr:     "198.51.100.5",
+			Port:         50000 + i,
+			ForwardPorts: "80, 443",
+		}
+
+		rec := authReq(http.MethodPost, "/api/tunnels", tunInput)
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("failed to create kernel tunnel %s: %d, %s", m, rec.Code, rec.Body.String())
+		}
+
+		var created map[string]any
+		_ = json.Unmarshal(rec.Body.Bytes(), &created)
+		id := int64(created["id"].(float64))
+
+		// Pair link check
+		rec = authReq(http.MethodGet, fmt.Sprintf("/api/tunnels/%d/pair", id), nil)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("get pair link failed for kernel tunnel %s: %d, %s", m, rec.Code, rec.Body.String())
+		}
+		var pairResp map[string]string
+		_ = json.Unmarshal(rec.Body.Bytes(), &pairResp)
+		if pairResp["link"] == "" {
+			t.Fatalf("expected pairing link for %s", m)
+		}
+
+		// Update check
+		updInput := TunnelInput{
+			Port: 52000 + i,
+		}
+		rec = authReq(http.MethodPut, fmt.Sprintf("/api/tunnels/%d", id), updInput)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("update failed for kernel tunnel %s: %d", m, rec.Code)
+		}
+	}
+}
+
 func TestServeStaticFiles(t *testing.T) {
 	srv, _ := setupTestServer(t, "")
 	router := srv.Router()

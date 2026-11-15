@@ -1,5 +1,27 @@
 export type Role = 'iran' | 'kharej';
-export type Method = 'udp-aead' | 'tls-rev' | 'ws-cdn' | 'ss-aead' | 'rathole';
+export type Method =
+  | 'udp-aead'
+  | 'tls-rev'
+  | 'ws-cdn'
+  | 'ss-aead'
+  | 'rathole'
+  | '6to4'
+  | '6to4-gre'
+  | 'sit'
+  | 'ipip'
+  | 'gre'
+  | 'ip6gre'
+  | 'ipip6'
+  | 'ip6ip6'
+  | 'wireguard'
+  | 'xfrm-ipsec'
+  | 'fou-gre'
+  | 'gue-ipip'
+  | 'ecmp-lanes'
+  | 'eoip'
+  | 'gretap'
+  | 'ip6gretap'
+  | 'vxlan';
 export type Proto = 'tcp' | 'udp';
 export type ForwardMode = 'preserve-ip' | 'snat';
 

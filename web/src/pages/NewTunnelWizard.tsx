@@ -364,18 +364,41 @@ export const NewTunnelWizard: React.FC<NewTunnelWizardProps> = ({ onComplete, on
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
             <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-              پروتکل ضد فیلتر (Method)
+              پروتکل حامل تانل (Method)
             </label>
             <select
               value={method}
               onChange={(e) => setMethod(e.target.value as Method)}
               className="w-full bg-[#131e36] border border-slate-700/80 rounded-xl px-3.5 py-2.5 text-xs text-slate-200 focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 transition-colors font-mono"
             >
-              <option value="udp-aead">udp-aead — UDP AEAD (ChaCha20 + ضد فیلتر و پدینگ) [پیشنهادی]</option>
-              <option value="tls-rev">tls-rev — TLS Reverse (TLS 1.3 Reality استتار ترافیک)</option>
-              <option value="ws-cdn">ws-cdn — WebSocket CDN (پشتیبانی از کلودفلر و ورکر)</option>
-              <option value="ss-aead">ss-aead — Shadowsocks 2022 AEAD (رمزنگاری مدرن)</option>
-              <option value="rathole">rathole — Rathole Multiplexer (مالتی‌پلکسر پرسرعت)</option>
+              <optgroup label="حامل‌های ضد فیلتر و رمزگذاری‌شده (Anti-DPI & Encrypted)">
+                <option value="udp-aead">udp-aead — UDP AEAD (ChaCha20 + ضد فیلتر و پدینگ) [پیشنهادی]</option>
+                <option value="tls-rev">tls-rev — TLS Reverse (TLS 1.3 Reality استتار ترافیک)</option>
+                <option value="ws-cdn">ws-cdn — WebSocket CDN (پشتیبانی از کلودفلر و CDN)</option>
+                <option value="ss-aead">ss-aead — Shadowsocks 2022 AEAD (رمزنگاری مدرن)</option>
+                <option value="rathole">rathole — Rathole Multiplexer (مالتی‌پلکسر پرسرعت)</option>
+              </optgroup>
+              <optgroup label="تانل‌های لایه ۳ لینوکس (L3 Direct & Kernel)">
+                <option value="wireguard">wireguard — WireGuard (کرنل ChaCha20-Poly1305)</option>
+                <option value="6to4">6to4 — 6to4 (SIT carrier + IPIP6 inside)</option>
+                <option value="6to4-gre">6to4-gre — 6to4-GRE (SIT carrier + IP6GRE inside)</option>
+                <option value="sit">sit — SIT (IPv6-in-IPv4, proto 41)</option>
+                <option value="ipip">ipip — IPIP (IPv4-in-IPv4, proto 4)</option>
+                <option value="gre">gre — GRE (Generic Routing Encapsulation, proto 47)</option>
+                <option value="ip6gre">ip6gre — IP6GRE (GRE over IPv6)</option>
+                <option value="ipip6">ipip6 — IPIP6 (IPv4 over IPv6)</option>
+                <option value="ip6ip6">ip6ip6 — IP6IP6 (IPv6 over IPv6)</option>
+                <option value="xfrm-ipsec">xfrm-ipsec — GRE + kernel IPsec ESP (AES-GCM-256)</option>
+                <option value="fou-gre">fou-gre — FOU-GRE (GRE inside UDP)</option>
+                <option value="gue-ipip">gue-ipip — GUE-IPIP (IPIP inside GUE/UDP)</option>
+                <option value="ecmp-lanes">ecmp-lanes — ECMP-Lanes (2-8 parallel keyed GRE)</option>
+              </optgroup>
+              <optgroup label="تانل‌های لایه ۲ اترنت (L2 Direct & TAP)">
+                <option value="eoip">eoip — EoIP (MikroTik-compatible, raw GRE)</option>
+                <option value="gretap">gretap — GRETAP (Ethernet over GRE)</option>
+                <option value="ip6gretap">ip6gretap — IP6GRETAP (Ethernet over IPv6 GRE)</option>
+                <option value="vxlan">vxlan — VXLAN (Ethernet over UDP)</option>
+              </optgroup>
             </select>
           </div>
 
@@ -446,11 +469,21 @@ export const NewTunnelWizard: React.FC<NewTunnelWizardProps> = ({ onComplete, on
             className="w-full bg-[#131e36] border border-slate-700/80 rounded-xl px-3.5 py-2.5 text-xs text-slate-200 focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 transition-colors font-mono"
           >
             <option value="">هیچ‌کدام (None)</option>
-            <option value="tls-rev">tls-rev — TLS Reverse (TLS 1.3 Reality)</option>
-            <option value="udp-aead">udp-aead — UDP AEAD (ChaCha20-Poly1305)</option>
-            <option value="ws-cdn">ws-cdn — WebSocket CDN (Cloudflare)</option>
-            <option value="ss-aead">ss-aead — Shadowsocks 2022</option>
-            <option value="rathole">rathole — Rathole Multiplexer</option>
+            <optgroup label="حامل‌های ضد فیلتر و رمزگذاری‌شده (Anti-DPI & Encrypted)">
+              <option value="udp-aead">udp-aead — UDP AEAD (ChaCha20-Poly1305)</option>
+              <option value="tls-rev">tls-rev — TLS Reverse (TLS 1.3 Reality)</option>
+              <option value="ws-cdn">ws-cdn — WebSocket CDN (Cloudflare)</option>
+              <option value="ss-aead">ss-aead — Shadowsocks 2022 AEAD</option>
+              <option value="rathole">rathole — Rathole Multiplexer</option>
+            </optgroup>
+            <optgroup label="تانل‌های لایه ۳ و ۲ (L3/L2 Direct & Kernel)">
+              <option value="wireguard">wireguard — WireGuard (kernel)</option>
+              <option value="6to4">6to4 — 6to4</option>
+              <option value="gre">gre — GRE (proto 47)</option>
+              <option value="ipip">ipip — IPIP (proto 4)</option>
+              <option value="vxlan">vxlan — VXLAN (L2)</option>
+              <option value="eoip">eoip — EoIP (MikroTik)</option>
+            </optgroup>
           </select>
           <p className="text-[11px] text-slate-400 mt-1 leading-relaxed">
             در صورت اختلال یا قطع ترافیک حامل اصلی، سرورها ظرف ۱ دقیقه به این روش سوئیچ کرده و ساعتی یکبار بازگشت را تست می‌کنند.

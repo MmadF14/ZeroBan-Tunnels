@@ -21,7 +21,8 @@ import {
   Shield,
   Server,
   AlertCircle,
-  X
+  X,
+  Edit3
 } from 'lucide-react';
 
 interface TunnelsPageProps {
@@ -43,6 +44,19 @@ export const TunnelsPage: React.FC<TunnelsPageProps> = ({ onSelectTunnel, onNavi
   const [pairLinkInput, setPairLinkInput] = useState('');
   const [pairingLoading, setPairingLoading] = useState(false);
   const [pairError, setPairError] = useState('');
+
+  // Edit modal state
+  const [editingTunnel, setEditingTunnel] = useState<Tunnel | null>(null);
+  const [editName, setEditName] = useState('');
+  const [editRole, setEditRole] = useState<Role>('iran');
+  const [editMethod, setEditMethod] = useState<Method>('udp-aead');
+  const [editPort, setEditPort] = useState('');
+  const [editMtu, setEditMtu] = useState('1420');
+  const [editSni, setEditSni] = useState('');
+  const [editBackupMethod, setEditBackupMethod] = useState('');
+  const [editEnabled, setEditEnabled] = useState(true);
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [editError, setEditError] = useState('');
 
   // Copy feedback state
   const [copiedLinkMap, setCopiedLinkMap] = useState<Record<number, boolean>>({});
@@ -143,6 +157,48 @@ export const TunnelsPage: React.FC<TunnelsPageProps> = ({ onSelectTunnel, onNavi
     }
   };
 
+  // Open Edit Modal for a tunnel
+  const handleOpenEdit = (tun: Tunnel, e: React.MouseEvent) => {
+    e.stopPropagation();
+    setEditingTunnel(tun);
+    setEditName(tun.name || (tun as any).Name || '');
+    setEditRole(tun.role || (tun as any).Role || 'iran');
+    setEditMethod(tun.method || (tun as any).Method || 'udp-aead');
+    setEditPort(String(tun.port || (tun as any).Port || 55443));
+    setEditMtu(String(tun.mtu || (tun as any).MTU || 1420));
+    setEditSni(tun.sni || (tun as any).SNI || '');
+    setEditBackupMethod(tun.backup_method || (tun as any).BackupMethod || '');
+    setEditEnabled(tun.enabled ?? (tun as any).Enabled ?? true);
+    setEditError('');
+  };
+
+  // Save Tunnel Edits
+  const handleSaveEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingTunnel) return;
+    const id = editingTunnel.id || (editingTunnel as any).ID;
+    setSavingEdit(true);
+    setEditError('');
+    try {
+      await api.updateTunnel(id, {
+        name: editName.trim() || undefined,
+        role: editRole,
+        method: editMethod,
+        port: parseInt(editPort.trim(), 10) || undefined,
+        mtu: parseInt(editMtu.trim(), 10) || undefined,
+        sni: editSni.trim() || undefined,
+        backup_method: (editBackupMethod as Method) || undefined,
+        enabled: editEnabled,
+      });
+      setEditingTunnel(null);
+      await fetchTunnels();
+    } catch (err: any) {
+      setEditError(err.message || 'خطا در بروزرسانی تانل');
+    } finally {
+      setSavingEdit(false);
+    }
+  };
+
   // Submit pair via link
   const handleSubmitPair = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -191,8 +247,43 @@ export const TunnelsPage: React.FC<TunnelsPageProps> = ({ onSelectTunnel, onNavi
       case 'rathole':
         return { label: 'Rathole Multiplex', color: 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20' };
       case 'udp-aead':
-      default:
         return { label: 'UDP-AEAD (Anti-DPI)', color: 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20' };
+      case 'wireguard':
+        return { label: 'WireGuard Kernel', color: 'text-sky-400 bg-sky-500/10 border-sky-500/20' };
+      case '6to4':
+        return { label: '6to4 (SIT+IPIP6)', color: 'text-indigo-400 bg-indigo-500/10 border-indigo-500/20' };
+      case '6to4-gre':
+        return { label: '6to4-GRE (SIT+IP6GRE)', color: 'text-indigo-400 bg-indigo-500/10 border-indigo-500/20' };
+      case 'sit':
+        return { label: 'SIT (Proto 41)', color: 'text-blue-400 bg-blue-500/10 border-blue-500/20' };
+      case 'ipip':
+        return { label: 'IPIP (Proto 4)', color: 'text-blue-400 bg-blue-500/10 border-blue-500/20' };
+      case 'gre':
+        return { label: 'GRE (Proto 47)', color: 'text-violet-400 bg-violet-500/10 border-violet-500/20' };
+      case 'ip6gre':
+        return { label: 'IP6GRE (over IPv6)', color: 'text-violet-400 bg-violet-500/10 border-violet-500/20' };
+      case 'ipip6':
+        return { label: 'IPIP6 (IPv4 over IPv6)', color: 'text-fuchsia-400 bg-fuchsia-500/10 border-fuchsia-500/20' };
+      case 'ip6ip6':
+        return { label: 'IP6IP6 (IPv6 only)', color: 'text-fuchsia-400 bg-fuchsia-500/10 border-fuchsia-500/20' };
+      case 'xfrm-ipsec':
+        return { label: 'XFRM IPsec ESP', color: 'text-rose-400 bg-rose-500/10 border-rose-500/20' };
+      case 'fou-gre':
+        return { label: 'FOU-GRE (UDP 47)', color: 'text-teal-400 bg-teal-500/10 border-teal-500/20' };
+      case 'gue-ipip':
+        return { label: 'GUE-IPIP (UDP Encap)', color: 'text-teal-400 bg-teal-500/10 border-teal-500/20' };
+      case 'ecmp-lanes':
+        return { label: 'ECMP-Lanes (Multipath)', color: 'text-amber-400 bg-amber-500/10 border-amber-500/20' };
+      case 'vxlan':
+        return { label: 'VXLAN (L2 UDP 4789)', color: 'text-orange-400 bg-orange-500/10 border-orange-500/20' };
+      case 'gretap':
+        return { label: 'GRETAP (L2 Ethernet)', color: 'text-pink-400 bg-pink-500/10 border-pink-500/20' };
+      case 'ip6gretap':
+        return { label: 'IP6GRETAP (L2 over IPv6)', color: 'text-pink-400 bg-pink-500/10 border-pink-500/20' };
+      case 'eoip':
+        return { label: 'EoIP (MikroTik L2)', color: 'text-lime-400 bg-lime-500/10 border-lime-500/20' };
+      default:
+        return { label: m || 'Direct', color: 'text-slate-300 bg-slate-500/10 border-slate-500/20' };
     }
   };
 
@@ -410,7 +501,7 @@ export const TunnelsPage: React.FC<TunnelsPageProps> = ({ onSelectTunnel, onNavi
                   </div>
                 </div>
 
-                {/* Quick Action Buttons: Copy Link & Copy CLI */}
+                {/* Quick Action Buttons: Copy Link & Copy CLI & Edit & Details */}
                 <div className="flex items-center gap-2 pt-1 border-t border-slate-800/60" onClick={(e) => e.stopPropagation()}>
                   <button
                     type="button"
@@ -419,7 +510,7 @@ export const TunnelsPage: React.FC<TunnelsPageProps> = ({ onSelectTunnel, onNavi
                     title="کپی لینک zb:// برای راه‌اندازی سرور مقابل"
                   >
                     {isCopiedLink ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5 text-cyan-400" />}
-                    <span>{isCopiedLink ? 'کپی شد!' : 'کپی لینک zb://'}</span>
+                    <span>{isCopiedLink ? 'کپی شد!' : 'لینک zb://'}</span>
                   </button>
 
                   <button
@@ -430,6 +521,16 @@ export const TunnelsPage: React.FC<TunnelsPageProps> = ({ onSelectTunnel, onNavi
                   >
                     {isCopiedCmd ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Terminal className="w-3.5 h-3.5 text-slate-400" />}
                     <span>{isCopiedCmd ? 'کپی شد!' : 'دستور لینوکس'}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={(e) => handleOpenEdit(tun, e)}
+                    className="py-1.5 px-2.5 rounded-lg bg-slate-800/80 hover:bg-emerald-500/10 text-slate-200 hover:text-emerald-400 border border-slate-700 hover:border-emerald-500/30 text-xs flex items-center justify-center gap-1 transition-colors font-medium"
+                    title="ویرایش مشخصات این تانل"
+                  >
+                    <Edit3 className="w-3.5 h-3.5 text-emerald-400" />
+                    <span>ویرایش</span>
                   </button>
 
                   <button
@@ -522,6 +623,191 @@ export const TunnelsPage: React.FC<TunnelsPageProps> = ({ onSelectTunnel, onNavi
                 >
                   {pairingLoading && <RefreshCw className="w-3.5 h-3.5 animate-spin" />}
                   <span>{pairingLoading ? 'در حال اتصال...' : 'اتصال و راه‌اندازی تانل'}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal: Edit Tunnel */}
+      {editingTunnel && (
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+          <div className="relative w-full max-w-xl my-8 bg-[#0b1329] border border-slate-700/80 rounded-2xl p-6 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-800">
+              <div className="flex items-center gap-2 text-emerald-400">
+                <Edit3 className="w-5 h-5" />
+                <h3 className="text-base font-bold text-slate-100">ویرایش تانل {editName}</h3>
+              </div>
+              <button
+                onClick={() => setEditingTunnel(null)}
+                className="text-slate-400 hover:text-white p-1 rounded-lg hover:bg-slate-800 transition-colors"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveEdit} className="space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1.5">نام تانل</label>
+                  <input
+                    type="text"
+                    required
+                    value={editName}
+                    onChange={(e) => setEditName(e.target.value)}
+                    className="w-full bg-[#131e36] border border-slate-700/80 rounded-xl px-3 py-2 text-xs font-mono text-slate-200 focus:outline-none focus:border-emerald-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1.5">نقش سرور (Role)</label>
+                  <select
+                    value={editRole}
+                    onChange={(e) => setEditRole(e.target.value as Role)}
+                    className="w-full bg-[#131e36] border border-slate-700/80 rounded-xl px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-emerald-500"
+                  >
+                    <option value="iran">سرور ایران (Iran)</option>
+                    <option value="kharej">سرور خارج (Kharej)</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1.5">پروتکل حامل (Method)</label>
+                  <select
+                    value={editMethod}
+                    onChange={(e) => setEditMethod(e.target.value as Method)}
+                    className="w-full bg-[#131e36] border border-slate-700/80 rounded-xl px-3 py-2 text-xs font-mono text-slate-200 focus:outline-none focus:border-emerald-500"
+                  >
+                    <optgroup label="حامل‌های ضد فیلتر و رمزگذاری‌شده (Anti-DPI & Encrypted)">
+                      <option value="udp-aead">udp-aead (ضد فیلتر - پیشنهادی)</option>
+                      <option value="tls-rev">tls-rev (TLS 1.3 Reality)</option>
+                      <option value="ws-cdn">ws-cdn (WebSocket Cloudflare)</option>
+                      <option value="ss-aead">ss-aead (Shadowsocks 2022)</option>
+                      <option value="rathole">rathole (مالتی‌پلکسر پرسرعت)</option>
+                    </optgroup>
+                    <optgroup label="تانل‌های لایه ۳ لینوکس (L3 Direct & Kernel)">
+                      <option value="wireguard">wireguard (کرنل ChaCha20-Poly1305)</option>
+                      <option value="6to4">6to4 (SIT + IPIP6)</option>
+                      <option value="6to4-gre">6to4-gre (SIT + IP6GRE)</option>
+                      <option value="sit">sit (IPv6-in-IPv4, proto 41)</option>
+                      <option value="ipip">ipip (IPv4-in-IPv4, proto 4)</option>
+                      <option value="gre">gre (GRE proto 47)</option>
+                      <option value="ip6gre">ip6gre (GRE over IPv6)</option>
+                      <option value="ipip6">ipip6 (IPv4 over IPv6)</option>
+                      <option value="ip6ip6">ip6ip6 (IPv6 over IPv6)</option>
+                      <option value="xfrm-ipsec">xfrm-ipsec (GRE + IPsec ESP)</option>
+                      <option value="fou-gre">fou-gre (GRE inside UDP)</option>
+                      <option value="gue-ipip">gue-ipip (IPIP inside GUE/UDP)</option>
+                      <option value="ecmp-lanes">ecmp-lanes (2-8 parallel GRE)</option>
+                    </optgroup>
+                    <optgroup label="تانل‌های لایه ۲ اترنت (L2 Direct & TAP)">
+                      <option value="eoip">eoip (MikroTik-compatible)</option>
+                      <option value="gretap">gretap (Ethernet over GRE)</option>
+                      <option value="ip6gretap">ip6gretap (Ethernet over IPv6 GRE)</option>
+                      <option value="vxlan">vxlan (Ethernet over UDP 4789)</option>
+                    </optgroup>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1.5">پورت ارتباطی حامل</label>
+                  <input
+                    type="number"
+                    required
+                    value={editPort}
+                    onChange={(e) => setEditPort(e.target.value)}
+                    className="w-full bg-[#131e36] border border-slate-700/80 rounded-xl px-3 py-2 text-xs font-mono text-slate-200 focus:outline-none focus:border-emerald-500"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1.5">سایز بسته (MTU)</label>
+                  <input
+                    type="number"
+                    value={editMtu}
+                    onChange={(e) => setEditMtu(e.target.value)}
+                    className="w-full bg-[#131e36] border border-slate-700/80 rounded-xl px-3 py-2 text-xs font-mono text-slate-200 focus:outline-none focus:border-emerald-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1.5">دامنه استتار SNI</label>
+                  <input
+                    type="text"
+                    placeholder="speedtest.net"
+                    value={editSni}
+                    onChange={(e) => setEditSni(e.target.value)}
+                    className="w-full bg-[#131e36] border border-slate-700/80 rounded-xl px-3 py-2 text-xs font-mono text-slate-200 focus:outline-none focus:border-emerald-500"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-300 mb-1.5">پروتکل جایگزین در صورت قطعی (Failover)</label>
+                <select
+                  value={editBackupMethod}
+                  onChange={(e) => setEditBackupMethod(e.target.value)}
+                  className="w-full bg-[#131e36] border border-slate-700/80 rounded-xl px-3 py-2 text-xs font-mono text-slate-200 focus:outline-none focus:border-emerald-500"
+                >
+                  <option value="">هیچ‌کدام (None)</option>
+                  <optgroup label="حامل‌های ضد فیلتر و رمزگذاری‌شده (Anti-DPI & Encrypted)">
+                    <option value="udp-aead">udp-aead (UDP AEAD)</option>
+                    <option value="tls-rev">tls-rev (TLS 1.3 Reality)</option>
+                    <option value="ws-cdn">ws-cdn (WebSocket CDN)</option>
+                    <option value="ss-aead">ss-aead (Shadowsocks 2022)</option>
+                    <option value="rathole">rathole (Rathole Multiplexer)</option>
+                  </optgroup>
+                  <optgroup label="تانل‌های لایه ۳ و ۲ (L3/L2 Direct & Kernel)">
+                    <option value="wireguard">wireguard (WireGuard kernel)</option>
+                    <option value="6to4">6to4 (6to4)</option>
+                    <option value="gre">gre (GRE proto 47)</option>
+                    <option value="ipip">ipip (IPIP proto 4)</option>
+                    <option value="vxlan">vxlan (VXLAN)</option>
+                    <option value="eoip">eoip (EoIP)</option>
+                  </optgroup>
+                </select>
+              </div>
+
+              <div className="flex items-center gap-3 pt-1">
+                <input
+                  type="checkbox"
+                  id="pageEditEnabledToggle"
+                  checked={editEnabled}
+                  onChange={(e) => setEditEnabled(e.target.checked)}
+                  className="w-4 h-4 rounded text-emerald-500 focus:ring-emerald-500 bg-[#131e36] border-slate-700"
+                />
+                <label htmlFor="pageEditEnabledToggle" className="text-xs text-slate-300 font-medium cursor-pointer">
+                  فعال بودن تانل در داده‌خوان (Enabled)
+                </label>
+              </div>
+
+              {editError && (
+                <div className="p-3 bg-rose-500/10 border border-rose-500/20 rounded-xl text-xs text-rose-400 flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  <span>{editError}</span>
+                </div>
+              )}
+
+              <div className="pt-2 border-t border-slate-800 flex justify-end gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setEditingTunnel(null)}
+                  className="px-4 py-2 rounded-xl border border-slate-700 text-xs text-slate-300 hover:text-white hover:bg-slate-800 transition-colors"
+                >
+                  انصراف
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingEdit}
+                  className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-semibold flex items-center gap-2 transition-colors shadow-lg shadow-emerald-900/30"
+                >
+                  {savingEdit && <RefreshCw className="w-3.5 h-3.5 animate-spin" />}
+                  <span>{savingEdit ? 'در حال ذخیره...' : 'ذخیره تغییرات'}</span>
                 </button>
               </div>
             </form>
