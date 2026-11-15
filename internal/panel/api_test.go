@@ -16,6 +16,7 @@ import (
 
 	"github.com/MmadF14/zeroban-tunnels/internal/agent"
 	"github.com/MmadF14/zeroban-tunnels/internal/config"
+	"github.com/MmadF14/zeroban-tunnels/internal/diag"
 	"github.com/MmadF14/zeroban-tunnels/internal/logging"
 	"github.com/MmadF14/zeroban-tunnels/internal/store"
 )
@@ -787,4 +788,74 @@ func TestLogStreamAndClearAPI(t *testing.T) {
 		t.Fatalf("expected empty history after DELETE /api/logs, got %d", len(history))
 	}
 }
+
+func TestBenchmarkAPI(t *testing.T) {
+	srv, _ := setupTestServer(t, "")
+	router := srv.Router()
+
+	session, err := srv.sessionMgr.CreateSession("admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	authReq := func(method, path string, body any) *httptest.ResponseRecorder {
+		var buf bytes.Buffer
+		if body != nil {
+			_ = json.NewEncoder(&buf).Encode(body)
+		}
+		req := httptest.NewRequest(method, path, &buf)
+		req.Header.Set("Authorization", "Bearer "+session.Token)
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		return rec
+	}
+
+	// 1. Generate benchmark token
+	rec := authReq(http.MethodPost, "/api/benchmark/token", map[string]any{
+		"iran_addr": "127.0.0.1",
+		"port":      8443,
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("create benchmark token failed: %d, %s", rec.Code, rec.Body.String())
+	}
+
+	var tokResp map[string]any
+	_ = json.Unmarshal(rec.Body.Bytes(), &tokResp)
+	link, ok := tokResp["link"].(string)
+	if !ok || !strings.HasPrefix(link, "zb-test://") {
+		t.Fatalf("expected zb-test:// link, got %v", tokResp["link"])
+	}
+
+	// 2. Test Probe endpoint (public)
+	probeReq := httptest.NewRequest(http.MethodPost, "/api/benchmark/probe", strings.NewReader(`{"action":"ping"}`))
+	probeReq.Header.Set("Content-Type", "application/json")
+	probeRec := httptest.NewRecorder()
+	router.ServeHTTP(probeRec, probeReq)
+	if probeRec.Code != http.StatusOK {
+		t.Fatalf("probe failed: %d, %s", probeRec.Code, probeRec.Body.String())
+	}
+
+	// Probe burst
+	burstReq := httptest.NewRequest(http.MethodPost, "/api/benchmark/probe", strings.NewReader(`{"action":"burst","size":65536}`))
+	burstReq.Header.Set("Content-Type", "application/json")
+	burstRec := httptest.NewRecorder()
+	router.ServeHTTP(burstRec, burstReq)
+	if burstRec.Code != http.StatusOK {
+		t.Fatalf("burst probe failed: %d", burstRec.Code)
+	}
+	if burstRec.Body.Len() != 65536 {
+		t.Errorf("expected 65536 bytes burst, got %d", burstRec.Body.Len())
+	}
+
+	// 3. Test Decode Benchmark Link
+	tok, err := diag.DecodeBenchmarkToken(link)
+	if err != nil {
+		t.Fatalf("failed to decode link: %v", err)
+	}
+	if tok.IranAddr != "127.0.0.1" || tok.Port != 8443 {
+		t.Errorf("unexpected decoded token: %+v", tok)
+	}
+}
+
 

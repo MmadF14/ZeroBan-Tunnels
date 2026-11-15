@@ -148,3 +148,28 @@ export interface LogEntry {
   message: string;
   attrs?: Record<string, any>;
 }
+
+export interface BenchmarkProtocolResult {
+  method: string;
+  direction: 'direct' | 'reverse';
+  name: string;
+  status: 'passed' | 'failed' | 'degraded' | 'blocked';
+  latency_ms: number;
+  jitter_ms: number;
+  loss_percent: number;
+  speed_mbps: number;
+  grade: string;
+  recommendation: string;
+  detail?: string;
+}
+
+export interface BenchmarkReport {
+  iran_addr: string;
+  kharej_addr?: string;
+  started_at: string;
+  duration_ms: number;
+  best_method: string;
+  best_direction: string;
+  results: BenchmarkProtocolResult[];
+}
+

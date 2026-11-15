@@ -1,12 +1,13 @@
 import React, { useState, useEffect } from 'react';
 import { useLanguage } from '../context/LanguageContext';
 import { api } from '../api/client';
-import { Activity, ShieldAlert, Network, ArrowRight, Gauge, CheckCircle2, XCircle, Play, Square, Trash2, RefreshCw, Clock } from 'lucide-react';
+import { Activity, ShieldAlert, Network, ArrowRight, Gauge, CheckCircle2, XCircle, Play, Square, Trash2, RefreshCw, Clock, Zap } from 'lucide-react';
 import { PMTUResult, TCPResult, TracerouteHop, BanReport, ConntrackStats, SoakResult, Method } from '../types';
+import { BenchmarkTester } from '../components/BenchmarkTester';
 
 export const DiagnosticsPage: React.FC = () => {
   const { t } = useLanguage();
-  const [activeTab, setActiveTab] = useState<'pmtu' | 'tcp' | 'traceroute' | 'ban' | 'conntrack' | 'soak'>('pmtu');
+  const [activeTab, setActiveTab] = useState<'benchmark' | 'pmtu' | 'tcp' | 'traceroute' | 'ban' | 'conntrack' | 'soak'>('benchmark');
 
   // Diagnostic states
   const [target, setTarget] = useState('1.1.1.1');
@@ -166,6 +167,7 @@ export const DiagnosticsPage: React.FC = () => {
       {/* Tabs */}
       <div className="flex flex-wrap gap-2 border-b border-dark-border pb-3">
         {[
+          { id: 'benchmark', label: 'سنجش و تست هماهنگ (Benchmark)', isSpecial: true },
           { id: 'pmtu', label: t.pmtuSearch },
           { id: 'tcp', label: t.tcpCheck },
           { id: 'traceroute', label: t.traceroute },
@@ -176,16 +178,26 @@ export const DiagnosticsPage: React.FC = () => {
           <button
             key={tab.id}
             onClick={() => setActiveTab(tab.id as any)}
-            className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all ${
+            className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all flex items-center gap-1.5 ${
               activeTab === tab.id
-                ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/30'
-                : 'text-slate-400 hover:text-white bg-dark-surface border border-transparent'
+                ? tab.isSpecial
+                  ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40 shadow-sm shadow-amber-900/20'
+                  : 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/30'
+                : tab.isSpecial
+                  ? 'text-amber-400/80 hover:text-amber-300 bg-amber-500/10 border border-amber-500/20'
+                  : 'text-slate-400 hover:text-white bg-dark-surface border border-transparent'
             }`}
           >
-            {tab.label}
+            {tab.isSpecial && <Zap className="w-3.5 h-3.5 text-amber-400" />}
+            <span>{tab.label}</span>
           </button>
         ))}
       </div>
+
+      {/* Benchmark Tool */}
+      {activeTab === 'benchmark' && (
+        <BenchmarkTester />
+      )}
 
       {/* PMTU Tool */}
       {activeTab === 'pmtu' && (

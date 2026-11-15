@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useLanguage } from '../context/LanguageContext';
 import { api } from '../api/client';
 import { Role, Method } from '../types';
+import { BenchmarkTester } from '../components/BenchmarkTester';
 import {
   X,
   ChevronDown,
@@ -16,7 +17,8 @@ import {
   Shield,
   Radio,
   Server,
-  Network
+  Network,
+  Zap
 } from 'lucide-react';
 
 interface NewTunnelWizardProps {
@@ -62,6 +64,22 @@ export const NewTunnelWizard: React.FC<NewTunnelWizardProps> = ({ onComplete, on
   const [pairingLink, setPairingLink] = useState('');
   const [copiedLink, setCopiedLink] = useState(false);
   const [copiedCmd, setCopiedCmd] = useState(false);
+  const [showBenchmarkModal, setShowBenchmarkModal] = useState(false);
+
+  const handleApplyBenchmark = (benchMethod: string, benchDir: string, remoteHost: string) => {
+    if (benchMethod) {
+      setMethod(benchMethod as Method);
+    }
+    if (benchDir === 'reverse') {
+      setTunnelMode('reverse');
+    } else {
+      setTunnelMode('direct');
+    }
+    if (remoteHost && !remoteIP) {
+      setRemoteIP(remoteHost);
+    }
+    setShowBenchmarkModal(false);
+  };
 
   // Test TCP connection to remote IP
   const handleTestConnection = async () => {
@@ -295,6 +313,22 @@ export const NewTunnelWizard: React.FC<NewTunnelWizardProps> = ({ onComplete, on
 
       {/* Form */}
       <form onSubmit={handleCreateAndStart} className="p-6 space-y-5">
+        {/* Benchmark Banner */}
+        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 p-3.5 rounded-xl bg-gradient-to-r from-amber-500/10 via-cyan-500/5 to-slate-900 border border-amber-500/20 text-xs">
+          <div className="flex items-center gap-2.5 text-amber-300">
+            <Zap className="w-4 h-4 shrink-0 text-amber-400" />
+            <span className="leading-relaxed">نمی‌دانید کدام پروتکل برای سرورهای شما بالاترین سرعت و کمترین پینگ را دارد؟</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowBenchmarkModal(true)}
+            className="shrink-0 px-3.5 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/30 text-xs font-semibold flex items-center gap-1.5 transition-colors shadow-sm"
+          >
+            <Zap className="w-3.5 h-3.5" />
+            <span>سنجش خودکار پروتکل‌ها (Benchmark)</span>
+          </button>
+        </div>
+
         {/* Row 1: Role & Tunnel mode */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
@@ -585,6 +619,29 @@ export const NewTunnelWizard: React.FC<NewTunnelWizardProps> = ({ onComplete, on
           </button>
         </div>
       </form>
+
+      {/* Benchmark Modal */}
+      {showBenchmarkModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in overflow-y-auto">
+          <div className="bg-[#090d16] border border-slate-700/80 rounded-2xl max-w-4xl w-full p-6 shadow-2xl space-y-4 my-8 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-800 sticky top-0 bg-[#090d16] z-10">
+              <div className="flex items-center gap-2 text-amber-400">
+                <Zap className="w-5 h-5" />
+                <h3 className="text-base font-bold text-slate-100">سنجش و تست هماهنگ پروتکل‌ها (Benchmark)</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowBenchmarkModal(false)}
+                className="text-slate-400 hover:text-white p-1 rounded-lg hover:bg-slate-800 transition-colors"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <BenchmarkTester onSelectForTunnel={handleApplyBenchmark} />
+          </div>
+        </div>
+      )}
     </div>
   );
 };

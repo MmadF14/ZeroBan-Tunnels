@@ -61,9 +61,11 @@ type Server struct {
 	broadcaster  *logging.Broadcaster
 	sessionMgr   *SessionManager
 	limiter      *LoginRateLimiter
-	pending2FAMu sync.Mutex
-	pending2FA   map[string]*pending2FAChallenge
-	logger       *slog.Logger
+	pending2FAMu      sync.Mutex
+	pending2FA        map[string]*pending2FAChallenge
+	benchmarkTokensMu sync.Mutex
+	benchmarkTokens   map[string]time.Time
+	logger            *slog.Logger
 	router       chi.Router
 	httpServer   *http.Server
 	listener     net.Listener
@@ -121,8 +123,9 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		broadcaster: broadcaster,
 		sessionMgr:  NewSessionManager(cfg.SessionTTL),
 		limiter:     NewLoginRateLimiter(DefaultMaxLoginAttempts, DefaultLockoutDuration),
-		pending2FA:  make(map[string]*pending2FAChallenge),
-		logger:      logger.With(slog.String("subsystem", "panel")),
+		pending2FA:      make(map[string]*pending2FAChallenge),
+		benchmarkTokens: make(map[string]time.Time),
+		logger:          logger.With(slog.String("subsystem", "panel")),
 	}
 
 	s.setupRoutes()
@@ -138,10 +141,11 @@ func (s *Server) setupRoutes() {
 	static := StaticHandler()
 
 	mountAPI := func(sub chi.Router) {
-		// Public auth routes
+		// Public auth & benchmark probe routes
 		sub.Post("/api/auth/login", s.handleLogin)
 		sub.Post("/api/auth/2fa", s.handleVerify2FA)
 		sub.Post("/api/auth/2fa/resend", s.handleResend2FA)
+		sub.Post("/api/benchmark/probe", s.handleBenchmarkProbe)
 
 		// Protected API routes
 		sub.Group(func(pr chi.Router) {
@@ -191,6 +195,10 @@ func (s *Server) setupRoutes() {
 			// Backup & Restore
 			pr.Get("/api/backup", s.handleDownloadBackup)
 			pr.Post("/api/restore", s.handleUploadRestore)
+
+			// Benchmark & Protocol Sync Tester
+			pr.Post("/api/benchmark/token", s.handleCreateBenchmarkToken)
+			pr.Post("/api/benchmark/run", s.handleRunBenchmark)
 
 			// Real-time Logs
 			pr.Get("/api/logs/stream", s.handleLogStream)
@@ -1542,4 +1550,162 @@ func (s *Server) handleClearLogs(w http.ResponseWriter, r *http.Request) {
 	s.broadcaster.Clear()
 	s.writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
+
+// --- Benchmark & Sync Tester Handlers ---
+
+type BenchmarkProbeRequest struct {
+	Action string `json:"action"` // "ping", "burst"
+	Size   int    `json:"size"`   // bytes for burst
+}
+
+func (s *Server) handleBenchmarkProbe(w http.ResponseWriter, r *http.Request) {
+	var req BenchmarkProbeRequest
+	_ = s.readJSON(r, &req)
+
+	if req.Action == "burst" {
+		size := req.Size
+		if size <= 0 || size > 2*1024*1024 {
+			size = 512 * 1024 // 512KB default burst
+		}
+		w.Header().Set("Content-Type", "application/octet-stream")
+		w.WriteHeader(http.StatusOK)
+		buf := make([]byte, 32*1024)
+		for remaining := size; remaining > 0; {
+			toWrite := len(buf)
+			if toWrite > remaining {
+				toWrite = remaining
+			}
+			n, err := w.Write(buf[:toWrite])
+			if err != nil || n <= 0 {
+				break
+			}
+			remaining -= n
+		}
+		return
+	}
+
+	s.writeJSON(w, http.StatusOK, map[string]string{
+		"status": "ok",
+		"server": "zeroban",
+		"time":   time.Now().UTC().Format(time.RFC3339),
+	})
+}
+
+type CreateBenchmarkTokenRequest struct {
+	IranAddr string `json:"iran_addr"`
+	Port     int    `json:"port"`
+}
+
+func (s *Server) handleCreateBenchmarkToken(w http.ResponseWriter, r *http.Request) {
+	var req CreateBenchmarkTokenRequest
+	_ = s.readJSON(r, &req)
+
+	addr := strings.TrimSpace(req.IranAddr)
+	if addr == "" {
+		host, _, err := net.SplitHostPort(r.Host)
+		if err == nil && host != "" && host != "localhost" && host != "127.0.0.1" {
+			addr = host
+		} else {
+			addr, _ = s.store.GetSetting(r.Context(), "server_ip")
+			if addr == "" {
+				addr = clientIP(r)
+			}
+		}
+	}
+	port := req.Port
+	if port <= 0 {
+		port = 8443
+		if pStr, _ := s.store.GetSetting(r.Context(), "panel_port"); pStr != "" {
+			if p, err := strconv.Atoi(pStr); err == nil && p > 0 {
+				port = p
+			}
+		}
+	}
+
+	tokBytes := make([]byte, 16)
+	_, _ = rand.Read(tokBytes)
+	tokStr := hex.EncodeToString(tokBytes)
+	exp := time.Now().Add(30 * time.Minute)
+
+	s.benchmarkTokensMu.Lock()
+	s.benchmarkTokens[tokStr] = exp
+	s.benchmarkTokensMu.Unlock()
+
+	tok := &diag.BenchmarkToken{
+		Version:   1,
+		IranAddr:  addr,
+		Port:      port,
+		Token:     tokStr,
+		ExpiresAt: exp,
+	}
+
+	link, err := tok.Encode()
+	if err != nil {
+		s.writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	s.logger.Info("benchmark token generated", slog.String("addr", addr), slog.Int("port", port))
+	s.writeJSON(w, http.StatusOK, map[string]any{
+		"link":       link,
+		"token":      tokStr,
+		"iran_addr":  addr,
+		"port":       port,
+		"expires_at": exp,
+	})
+}
+
+type RunBenchmarkRequest struct {
+	Link       string `json:"link"`
+	TargetHost string `json:"target_host"`
+	TargetPort int    `json:"target_port"`
+}
+
+func (s *Server) handleRunBenchmark(w http.ResponseWriter, r *http.Request) {
+	var req RunBenchmarkRequest
+	if err := s.readJSON(r, &req); err != nil {
+		s.writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+
+	targetHost := strings.TrimSpace(req.TargetHost)
+	targetPort := req.TargetPort
+	token := ""
+
+	if req.Link != "" {
+		tok, err := diag.DecodeBenchmarkToken(req.Link)
+		if err != nil {
+			s.writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		targetHost = tok.IranAddr
+		targetPort = tok.Port
+		token = tok.Token
+	}
+
+	if targetHost == "" {
+		s.writeError(w, http.StatusBadRequest, "target host or benchmark link is required")
+		return
+	}
+	if targetPort <= 0 {
+		targetPort = 8443
+	}
+
+	runner := diag.NewBenchmarkRunner()
+	report, err := runner.RunBenchmark(r.Context(), targetHost, targetPort, token)
+	if err != nil {
+		s.writeError(w, http.StatusInternalServerError, fmt.Sprintf("benchmark failed: %v", err))
+		return
+	}
+
+	s.logger.Info("benchmark completed",
+		slog.String("target", targetHost),
+		slog.Int("port", targetPort),
+		slog.String("best_method", report.BestMethod),
+		slog.String("best_direction", report.BestDirection),
+	)
+
+	s.writeJSON(w, http.StatusOK, report)
+}
+
 

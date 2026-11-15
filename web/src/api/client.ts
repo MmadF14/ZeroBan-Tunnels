@@ -1,4 +1,4 @@
-import { Tunnel, Forward, TunnelHealth, SystemEvent, PreviewResponse, ApplyResponse, VerifyResponse, PMTUResult, TCPResult, TracerouteHop, ClockSkewResult, BanReport, ConntrackStats, SoakResult, StartSoakRequest, Method, LoginResponse } from '../types';
+import { Tunnel, Forward, TunnelHealth, SystemEvent, PreviewResponse, ApplyResponse, VerifyResponse, PMTUResult, TCPResult, TracerouteHop, ClockSkewResult, BanReport, ConntrackStats, SoakResult, StartSoakRequest, Method, LoginResponse, BenchmarkReport } from '../types';
 
 class ApiClient {
   private baseUrl = '';
@@ -304,6 +304,21 @@ class ApiClient {
 
   async clearLogs(): Promise<{ status: string }> {
     return this.request<{ status: string }>('/api/logs', { method: 'DELETE' });
+  }
+
+  // Benchmark & Sync Tester
+  async createBenchmarkToken(iranAddr?: string, port?: number): Promise<{ link: string; token: string; iran_addr: string; port: number; expires_at: string }> {
+    return this.request('/api/benchmark/token', {
+      method: 'POST',
+      body: JSON.stringify({ iran_addr: iranAddr, port }),
+    });
+  }
+
+  async runBenchmark(req: { link?: string; target_host?: string; target_port?: number }): Promise<BenchmarkReport> {
+    return this.request<BenchmarkReport>('/api/benchmark/run', {
+      method: 'POST',
+      body: JSON.stringify(req),
+    });
   }
 }
 

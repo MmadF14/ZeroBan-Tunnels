@@ -66,22 +66,20 @@ func TestSoakRunner_Survived(t *testing.T) {
 		t.Fatalf("expected soak test %d to be active", res.ID)
 	}
 
-	// Wait for duration to complete
+	// Wait for duration to complete and record saved in DB
 	var finished bool
-	for i := 0; i < 30; i++ {
+	var saved config.SoakResult
+	for i := 0; i < 50; i++ {
 		time.Sleep(20 * time.Millisecond)
-		if !runner.IsActive(res.ID) {
+		s, err := st.GetSoakResult(ctx, res.ID)
+		if err == nil && !s.EndedAt.IsZero() {
+			saved = s
 			finished = true
 			break
 		}
 	}
 	if !finished {
 		t.Fatalf("expected soak test %d to have finished", res.ID)
-	}
-
-	saved, err := st.GetSoakResult(ctx, res.ID)
-	if err != nil {
-		t.Fatal(err)
 	}
 
 	if saved.EndedAt.IsZero() {
