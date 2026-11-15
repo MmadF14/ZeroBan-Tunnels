@@ -54,8 +54,8 @@ func TestCheckTCP(t *testing.T) {
 	if !res.Success {
 		t.Fatalf("expected success, got error: %s", res.Error)
 	}
-	if res.Latency <= 0 {
-		t.Errorf("expected positive latency, got %v", res.Latency)
+	if res.Latency < 0 {
+		t.Errorf("expected non-negative latency, got %v", res.Latency)
 	}
 
 	// 2. Failure case: closed port

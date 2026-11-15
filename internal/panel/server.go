@@ -219,6 +219,7 @@ func (s *Server) setupRoutes() {
 		r.Get(prefix, func(w http.ResponseWriter, r *http.Request) {
 			http.Redirect(w, r, prefix+"/", http.StatusMovedPermanently)
 		})
+		r.Post("/api/benchmark/probe", s.handleBenchmarkProbe)
 		r.Route(prefix, mountAPI)
 	} else {
 		mountAPI(r)
@@ -1638,11 +1639,13 @@ func (s *Server) handleCreateBenchmarkToken(w http.ResponseWriter, r *http.Reque
 	}
 	port := req.Port
 	if port <= 0 {
-		port = 8443
 		if pStr, _ := s.store.GetSetting(r.Context(), "panel_port"); pStr != "" {
 			if p, err := strconv.Atoi(pStr); err == nil && p > 0 {
 				port = p
 			}
+		}
+		if port <= 0 {
+			port = 8443
 		}
 	}
 
@@ -1659,6 +1662,7 @@ func (s *Server) handleCreateBenchmarkToken(w http.ResponseWriter, r *http.Reque
 		Version:   1,
 		IranAddr:  addr,
 		Port:      port,
+		Path:      s.cfg.PathPrefix,
 		Token:     tokStr,
 		ExpiresAt: exp,
 	}
@@ -1675,6 +1679,7 @@ func (s *Server) handleCreateBenchmarkToken(w http.ResponseWriter, r *http.Reque
 		"token":      tokStr,
 		"iran_addr":  addr,
 		"port":       port,
+		"path":       s.cfg.PathPrefix,
 		"expires_at": exp,
 	})
 }
@@ -1695,6 +1700,7 @@ func (s *Server) handleRunBenchmark(w http.ResponseWriter, r *http.Request) {
 	targetHost := strings.TrimSpace(req.TargetHost)
 	targetPort := req.TargetPort
 	token := ""
+	pathPrefix := ""
 
 	if req.Link != "" {
 		tok, err := diag.DecodeBenchmarkToken(req.Link)
@@ -1704,6 +1710,7 @@ func (s *Server) handleRunBenchmark(w http.ResponseWriter, r *http.Request) {
 		}
 		targetHost = tok.IranAddr
 		targetPort = tok.Port
+		pathPrefix = tok.Path
 		token = tok.Token
 	}
 
@@ -1716,7 +1723,7 @@ func (s *Server) handleRunBenchmark(w http.ResponseWriter, r *http.Request) {
 	}
 
 	runner := diag.NewBenchmarkRunner()
-	report, err := runner.RunBenchmark(r.Context(), targetHost, targetPort, token)
+	report, err := runner.RunBenchmark(r.Context(), targetHost, targetPort, pathPrefix, token)
 	if err != nil {
 		s.writeError(w, http.StatusInternalServerError, fmt.Sprintf("benchmark failed: %v", err))
 		return

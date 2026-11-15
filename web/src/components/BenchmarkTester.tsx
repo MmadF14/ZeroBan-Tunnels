@@ -32,10 +32,24 @@ export const BenchmarkTester: React.FC<BenchmarkTesterProps> = ({ onSelectForTun
 
   // Iran state (token generation)
   const [iranAddrInput, setIranAddrInput] = useState('');
-  const [iranPortInput, setIranPortInput] = useState('8443');
+  const [iranPortInput, setIranPortInput] = useState('');
   const [generatingToken, setGeneratingToken] = useState(false);
   const [generatedLink, setGeneratedLink] = useState('');
   const [copiedLink, setCopiedLink] = useState(false);
+
+  // Auto-detect current host and port if running on Iran server
+  React.useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const p = window.location.port || (window.location.protocol === 'https:' ? '443' : '80');
+      const host = window.location.hostname;
+      if (!iranPortInput && p) {
+        setIranPortInput(p);
+      }
+      if (!iranAddrInput && host && host !== 'localhost' && host !== '127.0.0.1') {
+        setIranAddrInput(host);
+      }
+    }
+  }, []);
 
   // Kharej state (running benchmark)
   const [testLinkInput, setTestLinkInput] = useState('');
@@ -49,7 +63,7 @@ export const BenchmarkTester: React.FC<BenchmarkTesterProps> = ({ onSelectForTun
     e.preventDefault();
     setGeneratingToken(true);
     try {
-      const port = parseInt(iranPortInput, 10) || 8443;
+      const port = parseInt(iranPortInput, 10) || 0;
       const res = await api.createBenchmarkToken(iranAddrInput.trim(), port);
       setGeneratedLink(res.link);
     } catch (err: any) {
@@ -81,10 +95,19 @@ export const BenchmarkTester: React.FC<BenchmarkTesterProps> = ({ onSelectForTun
     setBenchmarkReport(null);
 
     try {
+      let targetPort: number | undefined = undefined;
+      if (host) {
+        if (host.includes(':')) {
+          const parts = host.split(':');
+          targetPort = parseInt(parts[1], 10);
+        } else {
+          targetPort = 8443;
+        }
+      }
       const report = await api.runBenchmark({
         link: link || undefined,
-        target_host: host || undefined,
-        target_port: 8443,
+        target_host: host ? host.split(':')[0] : undefined,
+        target_port: targetPort,
       });
       setBenchmarkReport(report);
     } catch (err: any) {
@@ -306,16 +329,32 @@ export const BenchmarkTester: React.FC<BenchmarkTesterProps> = ({ onSelectForTun
           {benchmarkReport && (
             <div className="space-y-5 animate-in fade-in">
               {/* Report Summary Card */}
-              <div className="p-4 rounded-xl bg-gradient-to-r from-emerald-950/40 via-slate-900 to-cyan-950/40 border border-emerald-500/30 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+              <div className={`p-4 rounded-xl border flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 ${
+                benchmarkReport.best_method
+                  ? 'bg-gradient-to-r from-emerald-950/40 via-slate-900 to-cyan-950/40 border-emerald-500/30'
+                  : 'bg-rose-950/20 border-rose-500/30'
+              }`}>
                 <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center text-emerald-400">
-                    <Sparkles className="w-5 h-5" />
+                  <div className={`w-10 h-10 rounded-xl border flex items-center justify-center ${
+                    benchmarkReport.best_method
+                      ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400'
+                      : 'bg-rose-500/10 border-rose-500/30 text-rose-400'
+                  }`}>
+                    {benchmarkReport.best_method ? <Sparkles className="w-5 h-5" /> : <AlertTriangle className="w-5 h-5" />}
                   </div>
                   <div>
-                    <span className="text-[11px] text-slate-400 block">بهترین پروتکل پیشنهادی برای این دو سرور:</span>
-                    <h4 className="text-sm font-bold text-emerald-400 font-mono">
-                      {benchmarkReport.best_method.toUpperCase()} ({benchmarkReport.best_direction === 'reverse' ? 'معکوس / Reverse' : 'مستقیم / Direct'})
-                    </h4>
+                    <span className="text-[11px] text-slate-400 block">
+                      {benchmarkReport.best_method ? 'بهترین پروتکل پیشنهادی برای این دو سرور:' : 'نتیجه ارزیابی اتصال:'}
+                    </span>
+                    {benchmarkReport.best_method ? (
+                      <h4 className="text-sm font-bold text-emerald-400 font-mono">
+                        {benchmarkReport.best_method.toUpperCase()} ({benchmarkReport.best_direction === 'reverse' ? 'معکوس / Reverse' : 'مستقیم / Direct'})
+                      </h4>
+                    ) : (
+                      <h4 className="text-sm font-bold text-rose-400">
+                        عدم برقراری ارتباط (سرور مقابل روی پورت مشخص‌شده پاسخ نداد)
+                      </h4>
+                    )}
                   </div>
                 </div>
 
@@ -391,7 +430,12 @@ export const BenchmarkTester: React.FC<BenchmarkTesterProps> = ({ onSelectForTun
                             {r.status === 'blocked' ? '-' : `${r.speed_mbps} Mbps`}
                           </td>
                           <td className="py-3 px-3.5 font-sans text-slate-300 text-[11px] max-w-xs leading-relaxed">
-                            {r.recommendation}
+                            <div>{r.recommendation}</div>
+                            {r.detail && (
+                              <div className="text-[10px] text-rose-400 font-mono mt-1 bg-rose-500/10 px-2 py-1 rounded border border-rose-500/20">
+                                {r.detail}
+                              </div>
+                            )}
                           </td>
                           <td className="py-3 px-3.5 text-center font-sans">
                             {onSelectForTunnel && r.status !== 'blocked' ? (

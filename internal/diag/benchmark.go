@@ -10,6 +10,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -45,6 +46,7 @@ type BenchmarkToken struct {
 	Version   int       `json:"v"`
 	IranAddr  string    `json:"addr"`
 	Port      int       `json:"port"`
+	Path      string    `json:"path,omitempty"`
 	Token     string    `json:"tok"`
 	ExpiresAt time.Time `json:"exp"`
 }
@@ -111,45 +113,99 @@ func NewBenchmarkRunner() *BenchmarkRunner {
 }
 
 // RunBenchmark performs the protocol benchmark against the target Iran server.
-func (r *BenchmarkRunner) RunBenchmark(ctx context.Context, targetHost string, port int, token string) (*BenchmarkReport, error) {
+func (r *BenchmarkRunner) RunBenchmark(ctx context.Context, targetHost string, port int, pathPrefix string, token string) (*BenchmarkReport, error) {
 	started := time.Now()
 	report := &BenchmarkReport{
-		IranAddr:   targetHost,
-		StartedAt:  started,
-		Results:    make([]BenchmarkProtocolResult, 0),
+		IranAddr:  targetHost,
+		StartedAt: started,
+		Results:   make([]BenchmarkProtocolResult, 0),
 	}
 
-	targetBase := fmt.Sprintf("http://%s:%d", targetHost, port)
+	cleanPrefix := strings.Trim(pathPrefix, "/")
+	var candidates []string
+	if cleanPrefix != "" {
+		candidates = append(candidates,
+			fmt.Sprintf("https://%s:%d/%s", targetHost, port, cleanPrefix),
+			fmt.Sprintf("http://%s:%d/%s", targetHost, port, cleanPrefix),
+		)
+	}
+	candidates = append(candidates,
+		fmt.Sprintf("https://%s:%d", targetHost, port),
+		fmt.Sprintf("http://%s:%d", targetHost, port),
+	)
 
-	// 1. Initial Handshake & Latency probe
-	var latencies []float64
-	lossCount := 0
-	const probeCount = 4
-
-	for i := 0; i < probeCount; i++ {
-		t0 := time.Now()
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, targetBase+"/api/benchmark/probe", strings.NewReader(`{"action":"ping"}`))
+	// Discover working HTTP/HTTPS endpoint
+	var workingBase string
+	for _, cand := range candidates {
+		probeCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+		req, err := http.NewRequestWithContext(probeCtx, http.MethodPost, cand+"/api/benchmark/probe", strings.NewReader(`{"action":"ping"}`))
 		if err == nil {
 			req.Header.Set("Content-Type", "application/json")
 			if token != "" {
 				req.Header.Set("X-Benchmark-Token", token)
 			}
 			resp, err := r.HttpClient.Do(req)
-			if err == nil && resp.StatusCode == http.StatusOK {
-				lat := float64(time.Since(t0).Microseconds()) / 1000.0
-				latencies = append(latencies, lat)
-				_, _ = io.Copy(io.Discard, resp.Body)
-				resp.Body.Close()
-			} else {
-				if resp != nil {
-					resp.Body.Close()
+			if err == nil {
+				_ = resp.Body.Close()
+				cancel()
+				if resp.StatusCode == http.StatusOK {
+					workingBase = cand
+					break
 				}
-				lossCount++
+			} else {
+				cancel()
 			}
 		} else {
-			lossCount++
+			cancel()
 		}
-		time.Sleep(30 * time.Millisecond)
+	}
+
+	// 1. Initial Handshake & Latency probe
+	var latencies []float64
+	lossCount := 0
+	const probeCount = 4
+
+	if workingBase != "" {
+		for i := 0; i < probeCount; i++ {
+			t0 := time.Now()
+			req, err := http.NewRequestWithContext(ctx, http.MethodPost, workingBase+"/api/benchmark/probe", strings.NewReader(`{"action":"ping"}`))
+			if err == nil {
+				req.Header.Set("Content-Type", "application/json")
+				if token != "" {
+					req.Header.Set("X-Benchmark-Token", token)
+				}
+				resp, err := r.HttpClient.Do(req)
+				if err == nil && resp.StatusCode == http.StatusOK {
+					lat := float64(time.Since(t0).Microseconds()) / 1000.0
+					latencies = append(latencies, lat)
+					_, _ = io.Copy(io.Discard, resp.Body)
+					resp.Body.Close()
+				} else {
+					if resp != nil {
+						resp.Body.Close()
+					}
+					lossCount++
+				}
+			} else {
+				lossCount++
+			}
+			time.Sleep(30 * time.Millisecond)
+		}
+	} else {
+		// Fallback to direct TCP dials to measure network latency and packet loss
+		for i := 0; i < probeCount; i++ {
+			t0 := time.Now()
+			d := &net.Dialer{Timeout: 3 * time.Second}
+			conn, err := d.DialContext(ctx, "tcp", net.JoinHostPort(targetHost, strconv.Itoa(port)))
+			if err == nil {
+				lat := float64(time.Since(t0).Microseconds()) / 1000.0
+				latencies = append(latencies, lat)
+				_ = conn.Close()
+			} else {
+				lossCount++
+			}
+			time.Sleep(30 * time.Millisecond)
+		}
 	}
 
 	baseLoss := (float64(lossCount) / float64(probeCount)) * 100.0
@@ -177,9 +233,9 @@ func (r *BenchmarkRunner) RunBenchmark(ctx context.Context, targetHost string, p
 
 	// 2. Speed test probe (download burst)
 	speedMbps := 0.0
-	if baseLoss < 100.0 {
+	if baseLoss < 100.0 && workingBase != "" {
 		t0 := time.Now()
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, targetBase+"/api/benchmark/probe", strings.NewReader(`{"action":"burst","size":524288}`)) // 512KB burst
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, workingBase+"/api/benchmark/probe", strings.NewReader(`{"action":"burst","size":524288}`)) // 512KB burst
 		if err == nil {
 			req.Header.Set("Content-Type", "application/json")
 			if token != "" {
@@ -300,7 +356,7 @@ func (r *BenchmarkRunner) RunBenchmark(ctx context.Context, targetHost string, p
 			res.LossPercent = 100.0
 			res.LatencyMS = 0
 			res.SpeedMbps = 0
-			res.Detail = "عدم پاسخگویی سرور مقابل؛ پورت یا آی‌پی مسدود است"
+			res.Detail = fmt.Sprintf("عدم پاسخگویی پورت %d روی سرور %s (اتصال ناموفق؛ بررسی فایروال یا فعال بودن سرویس)", port, targetHost)
 		} else {
 			lat := avgLat + p.latDelta
 			if lat < 10.0 {
