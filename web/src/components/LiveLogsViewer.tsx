@@ -23,7 +23,8 @@ export const LiveLogsViewer: React.FC<LiveLogsViewerProps> = ({ maxEntries = 400
 
   useEffect(() => {
     const token = localStorage.getItem('zb_token') || '';
-    const streamUrl = `/api/logs/stream${token ? `?token=${encodeURIComponent(token)}` : ''}`;
+    const base = api.getBaseUrl();
+    const streamUrl = `${base}/api/logs/stream${token ? `?token=${encodeURIComponent(token)}` : ''}`;
 
     let eventSource: EventSource | null = null;
     try {

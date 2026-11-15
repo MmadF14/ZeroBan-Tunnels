@@ -216,6 +216,9 @@ func (s *Server) setupRoutes() {
 
 	prefix := strings.TrimRight(s.cfg.PathPrefix, "/")
 	if prefix != "" && prefix != "/" {
+		r.Get(prefix, func(w http.ResponseWriter, r *http.Request) {
+			http.Redirect(w, r, prefix+"/", http.StatusMovedPermanently)
+		})
 		r.Route(prefix, mountAPI)
 	} else {
 		mountAPI(r)

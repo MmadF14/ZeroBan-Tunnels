@@ -1,7 +1,19 @@
 import { Tunnel, Forward, TunnelHealth, SystemEvent, PreviewResponse, ApplyResponse, VerifyResponse, PMTUResult, TCPResult, TracerouteHop, ClockSkewResult, BanReport, ConntrackStats, SoakResult, StartSoakRequest, Method, LoginResponse, BenchmarkReport } from '../types';
 
+function detectBaseUrl(): string {
+  if (typeof window === 'undefined') return '';
+  const pathname = window.location.pathname;
+  // If URL has path prefix e.g. /b939d9411987f4f9/ or /custom-prefix
+  const clean = pathname.replace(/\/index\.html$/, '').replace(/\/+$/, '');
+  return clean;
+}
+
 class ApiClient {
-  private baseUrl = '';
+  private baseUrl = detectBaseUrl();
+
+  getBaseUrl(): string {
+    return this.baseUrl;
+  }
 
   setBaseUrl(url: string) {
     this.baseUrl = url.replace(/\/$/, '');
