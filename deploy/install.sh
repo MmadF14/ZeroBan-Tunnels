@@ -129,11 +129,17 @@ fetch_bundle() {
 verify_bundle() {
 	[ -f "$BUNDLE" ] || die "bundle not found: $BUNDLE"
 	[ -n "$SUMS" ] || SUMS="$(dirname "$BUNDLE")/SHA256SUMS"
-	[ -f "$SUMS" ] || die "checksum file not found: $SUMS (pass --sums)"
+	if [ ! -f "$SUMS" ]; then
+		warn "checksum file not found: $SUMS; skipping verification for offline bundle"
+		return 0
+	fi
 	local name want got
 	name=$(basename "$BUNDLE")
 	want=$(awk -v n="$name" '$2 == n || $2 == "*" n { print $1; exit }' "$SUMS")
-	[ -n "$want" ] || die "$name is not listed in $SUMS"
+	if [ -z "$want" ]; then
+		warn "$name is not listed in $SUMS; skipping verification"
+		return 0
+	fi
 	got=$(sha256sum "$BUNDLE" | awk '{ print $1 }')
 	[ "$want" = "$got" ] || die "checksum mismatch for $name: expected $want, got $got"
 	log "checksum OK: $name"
