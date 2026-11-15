@@ -68,11 +68,13 @@ export const TunnelsPage: React.FC<TunnelsPageProps> = ({ onSelectTunnel, onNavi
 
   // Fetch link for a tunnel on demand or cache
   const getTunnelLink = async (tun: Tunnel): Promise<string> => {
-    if (tunnelLinks[tun.id]) return tunnelLinks[tun.id];
+    const id = tun.id || (tun as any).ID;
+    if (!id) return '';
+    if (tunnelLinks[id]) return tunnelLinks[id];
     try {
-      const res = await api.getPairLink(tun.id);
+      const res = await api.getPairLink(id);
       if (res && res.link) {
-        setTunnelLinks((prev) => ({ ...prev, [tun.id]: res.link }));
+        setTunnelLinks((prev) => ({ ...prev, [id]: res.link }));
         return res.link;
       }
     } catch {
@@ -83,20 +85,22 @@ export const TunnelsPage: React.FC<TunnelsPageProps> = ({ onSelectTunnel, onNavi
 
   // Copy pairing link
   const handleCopyLink = async (tun: Tunnel) => {
+    const id = tun.id || (tun as any).ID;
     const link = await getTunnelLink(tun);
     if (!link) {
       alert('امکان استخراج لینک اتصال برای این تانل وجود ندارد.');
       return;
     }
     navigator.clipboard.writeText(link);
-    setCopiedLinkMap((prev) => ({ ...prev, [tun.id]: true }));
+    setCopiedLinkMap((prev) => ({ ...prev, [id]: true }));
     setTimeout(() => {
-      setCopiedLinkMap((prev) => ({ ...prev, [tun.id]: false }));
+      setCopiedLinkMap((prev) => ({ ...prev, [id]: false }));
     }, 2000);
   };
 
   // Copy CLI pair command
   const handleCopyCmd = async (tun: Tunnel) => {
+    const id = tun.id || (tun as any).ID;
     const link = await getTunnelLink(tun);
     if (!link) {
       alert('امکان استخراج لینک اتصال برای این تانل وجود ندارد.');
@@ -104,17 +108,19 @@ export const TunnelsPage: React.FC<TunnelsPageProps> = ({ onSelectTunnel, onNavi
     }
     const cmd = `zeroban pair "${link}"`;
     navigator.clipboard.writeText(cmd);
-    setCopiedCmdMap((prev) => ({ ...prev, [tun.id]: true }));
+    setCopiedCmdMap((prev) => ({ ...prev, [id]: true }));
     setTimeout(() => {
-      setCopiedCmdMap((prev) => ({ ...prev, [tun.id]: false }));
+      setCopiedCmdMap((prev) => ({ ...prev, [id]: false }));
     }, 2000);
   };
 
   // Toggle tunnel active/inactive
   const handleToggleTunnel = async (tun: Tunnel, e: React.MouseEvent) => {
     e.stopPropagation();
+    const id = tun.id || (tun as any).ID;
+    const enabled = tun.enabled ?? (tun as any).Enabled ?? true;
     try {
-      await api.updateTunnel(tun.id, { enabled: !tun.enabled });
+      await api.updateTunnel(id, { enabled: !enabled });
       await fetchTunnels();
     } catch (err: any) {
       alert(err.message || 'خطا در تغییر وضعیت تانل');
@@ -124,11 +130,13 @@ export const TunnelsPage: React.FC<TunnelsPageProps> = ({ onSelectTunnel, onNavi
   // Delete tunnel
   const handleDeleteTunnel = async (tun: Tunnel, e: React.MouseEvent) => {
     e.stopPropagation();
-    if (!window.confirm(`آیا از حذف تانل "${tun.name}" اطمینان دارید؟ این عمل غیرقابل بازگشت است.`)) {
+    const id = tun.id || (tun as any).ID;
+    const name = tun.name || (tun as any).Name || id;
+    if (!window.confirm(`آیا از حذف تانل "${name}" اطمینان دارید؟ این عمل غیرقابل بازگشت است.`)) {
       return;
     }
     try {
-      await api.deleteTunnel(tun.id);
+      await api.deleteTunnel(id);
       await fetchTunnels();
     } catch (err: any) {
       alert(err.message || 'خطا در حذف تانل');

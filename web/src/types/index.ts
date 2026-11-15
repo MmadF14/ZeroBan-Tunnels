@@ -16,6 +16,10 @@ export interface Tunnel {
   subnet: string;
   mtu: number;
   enabled: boolean;
+  backup_method?: Method;
+  backup_port?: number;
+  active_mode?: string;
+  active_addr?: string;
   created_at: string;
   updated_at: string;
 }

@@ -54,25 +54,25 @@ const DefaultAgentPort = 5188
 
 // Tunnel is one tunnel's desired configuration.
 type Tunnel struct {
-	ID           int64
-	Name         string
-	Role         Role
-	Method       Method
-	IranAddr     string // host or IP of the iran server
-	Port         int
-	Secret       []byte
-	SNI          string
-	Profile      string
-	Subnet       string // the tunnel /30, e.g. "10.88.1.0/30"
-	MTU          int
-	Enabled      bool
-	BackupMethod Method   `json:"backup_method,omitempty"`
-	BackupPort   int      `json:"backup_port,omitempty"`
-	SpareAddrs   []string `json:"spare_addrs,omitempty"`
-	ActiveMode   string   `json:"active_mode,omitempty"` // "primary" or "backup"
-	ActiveAddr   string   `json:"active_addr,omitempty"`
-	CreatedAt    time.Time
-	UpdatedAt    time.Time
+	ID           int64     `json:"id"`
+	Name         string    `json:"name"`
+	Role         Role      `json:"role"`
+	Method       Method    `json:"method"`
+	IranAddr     string    `json:"iran_addr"` // host or IP of the iran server
+	Port         int       `json:"port"`
+	Secret       []byte    `json:"secret,omitempty"`
+	SNI          string    `json:"sni,omitempty"`
+	Profile      string    `json:"profile,omitempty"`
+	Subnet       string    `json:"subnet"` // the tunnel /30, e.g. "10.88.1.0/30"
+	MTU          int       `json:"mtu"`
+	Enabled      bool      `json:"enabled"`
+	BackupMethod Method    `json:"backup_method,omitempty"`
+	BackupPort   int       `json:"backup_port,omitempty"`
+	SpareAddrs   []string  `json:"spare_addrs,omitempty"`
+	ActiveMode   string    `json:"active_mode,omitempty"` // "primary" or "backup"
+	ActiveAddr   string    `json:"active_addr,omitempty"`
+	CreatedAt    time.Time `json:"created_at,omitempty"`
+	UpdatedAt    time.Time `json:"updated_at,omitempty"`
 }
 
 // EffectiveMethod returns the currently active method (primary or backup).
