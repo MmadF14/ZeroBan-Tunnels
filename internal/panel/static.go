@@ -26,16 +26,37 @@ func StaticHandler() http.Handler {
 			return
 		}
 
-		path := strings.TrimPrefix(r.URL.Path, "/")
-		if path == "" {
-			path = "index.html"
+		cleanPath := strings.TrimPrefix(r.URL.Path, "/")
+		if cleanPath == "" {
+			cleanPath = "index.html"
 		}
 
-		// Check if static file exists in embedded fs
-		f, err := sub.Open(path)
-		if err == nil {
+		// Direct check in embedded filesystem
+		if f, err := sub.Open(cleanPath); err == nil {
 			_ = f.Close()
 			fileServer.ServeHTTP(w, r)
+			return
+		}
+
+		// If URL contains assets/ (e.g. /prefix/assets/foo.js or /nested/assets/foo.css)
+		if idx := strings.Index(cleanPath, "assets/"); idx != -1 {
+			assetPath := cleanPath[idx:]
+			if f, err := sub.Open(assetPath); err == nil {
+				_ = f.Close()
+				r2 := r.Clone(r.Context())
+				r2.URL.Path = "/" + assetPath
+				fileServer.ServeHTTP(w, r2)
+				return
+			}
+		}
+
+		// Never return index.html for static asset extensions
+		lower := strings.ToLower(cleanPath)
+		if strings.HasSuffix(lower, ".js") || strings.HasSuffix(lower, ".css") ||
+			strings.HasSuffix(lower, ".svg") || strings.HasSuffix(lower, ".png") ||
+			strings.HasSuffix(lower, ".ico") || strings.HasSuffix(lower, ".woff") ||
+			strings.HasSuffix(lower, ".woff2") || strings.HasSuffix(lower, ".map") {
+			http.NotFound(w, r)
 			return
 		}
 
