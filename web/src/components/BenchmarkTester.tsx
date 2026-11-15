@@ -427,7 +427,11 @@ export const BenchmarkTester: React.FC<BenchmarkTesterProps> = ({ onSelectForTun
                             )}
                           </td>
                           <td className="py-3 px-3.5 font-semibold text-cyan-400">
-                            {r.status === 'blocked' ? '-' : `${r.speed_mbps} Mbps`}
+                            {r.status === 'blocked' ? '-' : (
+                              r.speed_mbps >= 1000 
+                                ? `${(r.speed_mbps / 1000).toFixed(2)} Gbps` 
+                                : `${r.speed_mbps.toFixed(0)} Mbps`
+                            )}
                           </td>
                           <td className="py-3 px-3.5 font-sans text-slate-300 text-[11px] max-w-xs leading-relaxed">
                             <div>{r.recommendation}</div>

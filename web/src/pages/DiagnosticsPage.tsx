@@ -5,7 +5,11 @@ import { Activity, ShieldAlert, Network, ArrowRight, Gauge, CheckCircle2, XCircl
 import { PMTUResult, TCPResult, TracerouteHop, BanReport, ConntrackStats, SoakResult, Method } from '../types';
 import { BenchmarkTester } from '../components/BenchmarkTester';
 
-export const DiagnosticsPage: React.FC = () => {
+interface DiagnosticsPageProps {
+  onSelectForTunnel?: (method: string, direction: string, remoteIP: string) => void;
+}
+
+export const DiagnosticsPage: React.FC<DiagnosticsPageProps> = ({ onSelectForTunnel }) => {
   const { t } = useLanguage();
   const [activeTab, setActiveTab] = useState<'benchmark' | 'pmtu' | 'tcp' | 'traceroute' | 'ban' | 'conntrack' | 'soak'>('benchmark');
 
@@ -196,7 +200,7 @@ export const DiagnosticsPage: React.FC = () => {
 
       {/* Benchmark Tool */}
       {activeTab === 'benchmark' && (
-        <BenchmarkTester />
+        <BenchmarkTester onSelectForTunnel={onSelectForTunnel} />
       )}
 
       {/* PMTU Tool */}

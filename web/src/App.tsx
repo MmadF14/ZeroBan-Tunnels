@@ -20,6 +20,7 @@ const AppContent: React.FC = () => {
   const [authenticated, setAuthenticated] = useState<boolean | null>(null);
   const [activeTab, setActiveTab] = useState<string>('dashboard');
   const [selectedTunnel, setSelectedTunnel] = useState<Tunnel | null>(null);
+  const [wizardPreset, setWizardPreset] = useState<{ method?: string; direction?: string; remoteIP?: string } | null>(null);
 
   useEffect(() => {
     const checkAuth = async () => {
@@ -116,15 +117,29 @@ const AppContent: React.FC = () => {
               )}
               {activeTab === 'new-tunnel' && (
                 <NewTunnelWizard
-                  onComplete={() => setActiveTab('tunnels')}
-                  onCancel={() => setActiveTab('tunnels')}
+                  preset={wizardPreset}
+                  onComplete={() => {
+                    setWizardPreset(null);
+                    setActiveTab('tunnels');
+                  }}
+                  onCancel={() => {
+                    setWizardPreset(null);
+                    setActiveTab('tunnels');
+                  }}
                 />
               )}
               {activeTab === 'pair' && (
                 <PairPage onSuccess={() => setActiveTab('tunnels')} />
               )}
               {activeTab === 'forwards' && <ForwardsPage />}
-              {activeTab === 'diagnostics' && <DiagnosticsPage />}
+              {activeTab === 'diagnostics' && (
+                <DiagnosticsPage
+                  onSelectForTunnel={(method, direction, remoteIP) => {
+                    setWizardPreset({ method, direction, remoteIP });
+                    setActiveTab('new-tunnel');
+                  }}
+                />
+              )}
               {activeTab === 'settings' && <SettingsPage />}
             </>
           )}

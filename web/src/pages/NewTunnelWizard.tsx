@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useLanguage } from '../context/LanguageContext';
 import { api } from '../api/client';
 import { Role, Method } from '../types';
@@ -22,11 +22,12 @@ import {
 } from 'lucide-react';
 
 interface NewTunnelWizardProps {
+  preset?: { method?: string; direction?: string; remoteIP?: string } | null;
   onComplete: () => void;
   onCancel: () => void;
 }
 
-export const NewTunnelWizard: React.FC<NewTunnelWizardProps> = ({ onComplete, onCancel }) => {
+export const NewTunnelWizard: React.FC<NewTunnelWizardProps> = ({ preset, onComplete, onCancel }) => {
   const { t } = useLanguage();
 
   // Primary form fields
@@ -36,6 +37,15 @@ export const NewTunnelWizard: React.FC<NewTunnelWizardProps> = ({ onComplete, on
   const [remoteIP, setRemoteIP] = useState('');
   const [backupMethod, setBackupMethod] = useState<string>('');
   const [forwardPorts, setForwardPorts] = useState('');
+
+  // Auto-populate from preset (e.g. from benchmark "Create Tunnel" action)
+  useEffect(() => {
+    if (preset) {
+      if (preset.method) setMethod(preset.method as Method);
+      if (preset.direction === 'reverse' || preset.direction === 'direct') setTunnelMode(preset.direction);
+      if (preset.remoteIP) setRemoteIP(preset.remoteIP);
+    }
+  }, [preset]);
 
   // Advanced fields (optional, auto-populated by backend)
   const [advancedOpen, setAdvancedOpen] = useState(false);
