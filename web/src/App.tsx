@@ -6,6 +6,7 @@ import { Sidebar } from './components/Sidebar';
 import { Header } from './components/Header';
 import { LoginPage } from './pages/LoginPage';
 import { Dashboard } from './pages/Dashboard';
+import { TunnelsPage } from './pages/TunnelsPage';
 import { TunnelDetail } from './pages/TunnelDetail';
 import { NewTunnelWizard } from './pages/NewTunnelWizard';
 import { PairPage } from './pages/PairPage';
@@ -108,19 +109,19 @@ const AppContent: React.FC = () => {
                 />
               )}
               {activeTab === 'tunnels' && (
-                <Dashboard
+                <TunnelsPage
                   onSelectTunnel={(tun) => setSelectedTunnel(tun)}
                   onNavigate={(tab) => setActiveTab(tab)}
                 />
               )}
               {activeTab === 'new-tunnel' && (
                 <NewTunnelWizard
-                  onComplete={() => setActiveTab('dashboard')}
-                  onCancel={() => setActiveTab('dashboard')}
+                  onComplete={() => setActiveTab('tunnels')}
+                  onCancel={() => setActiveTab('tunnels')}
                 />
               )}
               {activeTab === 'pair' && (
-                <PairPage onSuccess={() => setActiveTab('dashboard')} />
+                <PairPage onSuccess={() => setActiveTab('tunnels')} />
               )}
               {activeTab === 'forwards' && <ForwardsPage />}
               {activeTab === 'diagnostics' && <DiagnosticsPage />}

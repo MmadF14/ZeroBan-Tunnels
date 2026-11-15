@@ -467,6 +467,13 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	s.logger.Info("user logged in successfully", slog.String("username", username), slog.String("ip", ip))
+	_ = s.store.AddEvent(r.Context(), &config.Event{
+		Level:   config.LevelInfo,
+		Kind:    "auth",
+		Message: fmt.Sprintf("ورود موفق کاربر %s از نشانی %s", username, ip),
+	})
+
 	cookiePath := s.cfg.PathPrefix
 	if cookiePath == "" {
 		cookiePath = "/"
@@ -538,6 +545,13 @@ func (s *Server) handleVerify2FA(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, http.StatusInternalServerError, "failed to create session")
 		return
 	}
+
+	s.logger.Info("user logged in successfully", slog.String("username", username), slog.String("ip", ip))
+	_ = s.store.AddEvent(r.Context(), &config.Event{
+		Level:   config.LevelInfo,
+		Kind:    "auth",
+		Message: fmt.Sprintf("ورود موفق کاربر %s از نشانی %s", username, ip),
+	})
 
 	cookiePath := s.cfg.PathPrefix
 	if cookiePath == "" {
@@ -702,6 +716,20 @@ func (s *Server) handleCreateTunnel(w http.ResponseWriter, r *http.Request) {
 		linkStr, _ = link.Encode()
 	}
 
+	s.logger.Info("tunnel created",
+		slog.String("name", tun.Name),
+		slog.String("role", string(tun.Role)),
+		slog.String("method", string(tun.Method)),
+		slog.Int("port", tun.Port),
+		slog.String("subnet", tun.Subnet),
+	)
+	_ = s.store.AddEvent(r.Context(), &config.Event{
+		TunnelID: tun.ID,
+		Level:    config.LevelInfo,
+		Kind:     "tunnel",
+		Message:  fmt.Sprintf("تانل جدید %s با حامل %s (پورت %d، ساب‌نت %s) با موفقیت ساخته شد", tun.Name, tun.Method, tun.Port, tun.Subnet),
+	})
+
 	s.writeJSON(w, http.StatusCreated, map[string]any{
 		"id":            tun.ID,
 		"name":          tun.Name,
@@ -751,6 +779,12 @@ func (s *Server) handleDeleteTunnel(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	s.logger.Info("tunnel deleted", slog.Int64("id", id))
+	_ = s.store.AddEvent(r.Context(), &config.Event{
+		Level:   config.LevelWarn,
+		Kind:    "tunnel",
+		Message: fmt.Sprintf("تانل شناسه %d از سیستم حذف شد", id),
+	})
 	s.writeJSON(w, http.StatusOK, map[string]string{"message": "tunnel deleted"})
 }
 
@@ -799,6 +833,13 @@ func (s *Server) handlePairTunnel(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, http.StatusBadRequest, fmt.Sprintf("import tunnel: %v", err))
 		return
 	}
+	s.logger.Info("tunnel paired from link", slog.String("name", tun.Name), slog.String("method", string(tun.Method)))
+	_ = s.store.AddEvent(r.Context(), &config.Event{
+		TunnelID: tun.ID,
+		Level:    config.LevelInfo,
+		Kind:     "tunnel",
+		Message:  fmt.Sprintf("تانل %s از طریق پیوند zb:// جفت‌سازی و ذخیره شد", tun.Name),
+	})
 	s.writeJSON(w, http.StatusCreated, tun)
 }
 
@@ -857,6 +898,13 @@ func (s *Server) handleCreateForward(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	s.logger.Info("forward created", slog.Int64("tunnel_id", f.TunnelID), slog.Int("public_port", f.PublicPort), slog.Int("dest_port", f.DestPort))
+	_ = s.store.AddEvent(r.Context(), &config.Event{
+		TunnelID: f.TunnelID,
+		Level:    config.LevelInfo,
+		Kind:     "forward",
+		Message:  fmt.Sprintf("پورت %d به پورت مقصد %d با موفقیت فوروارد شد", f.PublicPort, f.DestPort),
+	})
 	_ = s.applyTunnelForwards(r.Context(), f.TunnelID)
 	s.writeJSON(w, http.StatusCreated, f)
 }
@@ -898,6 +946,12 @@ func (s *Server) handleDeleteForward(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	s.logger.Info("forward deleted", slog.Int64("id", id))
+	_ = s.store.AddEvent(r.Context(), &config.Event{
+		Level:   config.LevelWarn,
+		Kind:    "forward",
+		Message: fmt.Sprintf("قانون فوروارد شناسه %d حذف شد", id),
+	})
 	_ = s.applyTunnelForwards(r.Context(), f.TunnelID)
 	s.writeJSON(w, http.StatusOK, map[string]string{"message": "forward deleted"})
 }

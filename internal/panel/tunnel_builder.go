@@ -112,18 +112,38 @@ func ParseSecret(raw json.RawMessage) ([]byte, error) {
 	return sec, nil
 }
 
+// sanitizeTunnelName ensures a name complies with Linux TUN interface naming restrictions (1-12 chars [a-z0-9-]).
+func sanitizeTunnelName(raw string) string {
+	raw = strings.ToLower(strings.TrimSpace(raw))
+	var b strings.Builder
+	for _, r := range raw {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '-' {
+			b.WriteRune(r)
+		} else if r == ' ' || r == '_' || r == '.' {
+			b.WriteRune('-')
+		}
+	}
+	s := strings.Trim(b.String(), "-")
+	for len(s) > 0 && s[0] == '-' {
+		s = s[1:]
+	}
+	if len(s) > 12 {
+		s = s[:12]
+	}
+	s = strings.TrimRight(s, "-")
+	return s
+}
+
 // ToTunnel converts TunnelInput to a validated config.Tunnel, populating intelligent defaults for omitted fields.
 func (in *TunnelInput) ToTunnel(ctx context.Context, st *store.Store) (*config.Tunnel, []PortForwardSpec, error) {
 	t := &config.Tunnel{
 		ID:           in.ID,
-		Name:         strings.TrimSpace(in.Name),
 		Role:         in.Role,
 		Method:       in.Method,
 		IranAddr:     strings.TrimSpace(in.IranAddr),
 		Port:         in.Port,
 		SNI:          strings.TrimSpace(in.SNI),
 		Profile:      strings.TrimSpace(in.Profile),
-		Subnet:       strings.TrimSpace(in.Subnet),
 		MTU:          in.MTU,
 		Enabled:      true,
 		BackupMethod: in.BackupMethod,
@@ -136,8 +156,11 @@ func (in *TunnelInput) ToTunnel(ctx context.Context, st *store.Store) (*config.T
 	if t.Role == "" {
 		t.Role = config.RoleIran
 	}
-	if t.Method == "" {
+	if !config.ValidMethod(t.Method) {
 		t.Method = config.MethodUDPAEAD
+	}
+	if t.BackupMethod != "" && !config.ValidMethod(t.BackupMethod) {
+		t.BackupMethod = ""
 	}
 	if t.Port <= 0 {
 		t.Port = 55443
@@ -145,9 +168,37 @@ func (in *TunnelInput) ToTunnel(ctx context.Context, st *store.Store) (*config.T
 	if t.MTU <= 0 {
 		t.MTU = 1420
 	}
-	if t.Name == "" {
-		t.Name = fmt.Sprintf("ir-%d", t.Port)
+
+	cleanName := sanitizeTunnelName(in.Name)
+	if cleanName == "" {
+		cleanName = fmt.Sprintf("ir-%d", t.Port)
+		if len(cleanName) > 12 {
+			cleanName = cleanName[:12]
+		}
 	}
+	if st != nil {
+		tunnels, _ := st.ListTunnels(ctx)
+		existingNames := make(map[string]bool)
+		for _, ex := range tunnels {
+			if in.ID == 0 || ex.ID != in.ID {
+				existingNames[ex.Name] = true
+			}
+		}
+		if existingNames[cleanName] {
+			for i := 2; i <= 99; i++ {
+				cand := fmt.Sprintf("%s-%d", cleanName, i)
+				if len(cand) > 12 {
+					cand = fmt.Sprintf("tun-%d", i)
+				}
+				if !existingNames[cand] {
+					cleanName = cand
+					break
+				}
+			}
+		}
+	}
+	t.Name = cleanName
+
 	if t.IranAddr == "" {
 		if in.RemoteIP != "" && t.Role == config.RoleKharej {
 			t.IranAddr = in.RemoteIP
@@ -156,7 +207,14 @@ func (in *TunnelInput) ToTunnel(ctx context.Context, st *store.Store) (*config.T
 		}
 	}
 
-	if t.Subnet == "" {
+	cleanSubnet := strings.TrimSpace(in.Subnet)
+	if cleanSubnet != "" && !strings.Contains(cleanSubnet, "/") {
+		cleanSubnet += "/30"
+	}
+	if cleanSubnet != "" {
+		t.Subnet = cleanSubnet
+	}
+	if t.Subnet == "" || t.Validate() != nil {
 		used := make(map[int]bool)
 		if st != nil {
 			tunnels, _ := st.ListTunnels(ctx)
