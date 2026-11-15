@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -17,6 +18,7 @@ import (
 	"github.com/MmadF14/zeroban-tunnels/internal/backup"
 	"github.com/MmadF14/zeroban-tunnels/internal/config"
 	"github.com/MmadF14/zeroban-tunnels/internal/forward"
+	"github.com/MmadF14/zeroban-tunnels/internal/logging"
 	"github.com/MmadF14/zeroban-tunnels/internal/pairing"
 	"github.com/MmadF14/zeroban-tunnels/internal/panel"
 	"github.com/MmadF14/zeroban-tunnels/internal/store"
@@ -166,12 +168,15 @@ func runServe() error {
 
 	fwdMgr := forward.New()
 
-	reconciler := agent.NewReconciler(st, fwdMgr, nil, nil, agent.Config{}, nil)
+	broadcaster := logging.NewBroadcaster(500)
+	logger := slog.New(broadcaster.Wrap(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo})))
+
+	reconciler := agent.NewReconciler(st, fwdMgr, nil, nil, agent.Config{}, logger)
 	go func() {
 		_ = reconciler.Run(ctx)
 	}()
 
-	failoverMgr := agent.NewFailoverManager(st, nil, nil, agent.FailoverConfig{}, nil)
+	failoverMgr := agent.NewFailoverManager(st, nil, nil, agent.FailoverConfig{}, logger)
 	go func() {
 		_ = failoverMgr.Run(ctx)
 	}()
@@ -183,6 +188,8 @@ func runServe() error {
 		ListenAddr:  listenAddr,
 		TLSCertFile: certFile,
 		TLSKeyFile:  keyFile,
+		Logger:      logger,
+		Broadcaster: broadcaster,
 	})
 	if err != nil {
 		return fmt.Errorf("init panel server: %w", err)

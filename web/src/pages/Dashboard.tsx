@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { useLanguage } from '../context/LanguageContext';
 import { api } from '../api/client';
-import { Tunnel, TunnelHealth, SystemEvent } from '../types';
+import { Tunnel, TunnelHealth, SystemEvent, Forward } from '../types';
 import { NodeTopology } from '../components/NodeTopology';
+import { LiveLogsViewer } from '../components/LiveLogsViewer';
 import { HealthBadges } from '../components/HealthBadges';
 import { Network, ArrowLeftRight, Activity, Clock, ShieldCheck, ChevronRight } from 'lucide-react';
 
@@ -16,19 +17,22 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectTunnel, onNavigate
   const [tunnels, setTunnels] = useState<Tunnel[]>([]);
   const [healthList, setHealthList] = useState<TunnelHealth[]>([]);
   const [events, setEvents] = useState<SystemEvent[]>([]);
+  const [forwards, setForwards] = useState<Forward[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     const fetchData = async () => {
       try {
-        const [tunData, hlthData, evData] = await Promise.all([
+        const [tunData, hlthData, evData, fwdData] = await Promise.all([
           api.listTunnels().catch(() => []),
           api.getHealth().catch(() => []),
           api.listEvents(10).catch(() => []),
+          api.listForwards().catch(() => []),
         ]);
         setTunnels(tunData);
         setHealthList(hlthData);
         setEvents(evData);
+        setForwards(fwdData);
       } finally {
         setLoading(false);
       }
@@ -85,8 +89,13 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectTunnel, onNavigate
         </div>
       </div>
 
-      {/* Visual Node Topology Map */}
-      <NodeTopology tunnel={tunnels[0]} />
+      {/* Visual Interactive Node Topology Map */}
+      <NodeTopology
+        tunnels={tunnels}
+        healthList={healthList}
+        forwards={forwards}
+        onSelectTunnel={onSelectTunnel}
+      />
 
       {/* Tunnels List */}
       <div className="glass-panel p-6 rounded-2xl">
@@ -195,6 +204,9 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectTunnel, onNavigate
           </div>
         )}
       </div>
+
+      {/* Real-time System Logs Streaming */}
+      <LiveLogsViewer />
     </div>
   );
 };

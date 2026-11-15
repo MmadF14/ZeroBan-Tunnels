@@ -27,6 +27,7 @@ import (
 	"github.com/MmadF14/zeroban-tunnels/internal/config"
 	"github.com/MmadF14/zeroban-tunnels/internal/diag"
 	"github.com/MmadF14/zeroban-tunnels/internal/forward"
+	"github.com/MmadF14/zeroban-tunnels/internal/logging"
 	"github.com/MmadF14/zeroban-tunnels/internal/pairing"
 	"github.com/MmadF14/zeroban-tunnels/internal/store"
 )
@@ -41,6 +42,7 @@ type ServerConfig struct {
 	FwdMgr      *forward.Manager
 	SoakRunner  *diag.SoakRunner
 	AlertMgr    *agent.AlertManager
+	Broadcaster *logging.Broadcaster
 	PathPrefix  string
 	ListenAddr  string
 	TLSCertFile string
@@ -56,6 +58,7 @@ type Server struct {
 	fwdMgr       *forward.Manager
 	soakRunner   *diag.SoakRunner
 	alertMgr     *agent.AlertManager
+	broadcaster  *logging.Broadcaster
 	sessionMgr   *SessionManager
 	limiter      *LoginRateLimiter
 	pending2FAMu sync.Mutex
@@ -98,16 +101,28 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		})
 	}
 
+	broadcaster := cfg.Broadcaster
+	if broadcaster == nil {
+		broadcaster = logging.NewBroadcaster(300)
+	}
+
+	logger := cfg.Logger
+	if logger == nil {
+		logger = slog.Default()
+	}
+	logger = slog.New(broadcaster.Wrap(logger.Handler()))
+
 	s := &Server{
-		cfg:        cfg,
-		store:      cfg.Store,
-		fwdMgr:     cfg.FwdMgr,
-		soakRunner: soakRunner,
-		alertMgr:   alertMgr,
-		sessionMgr: NewSessionManager(cfg.SessionTTL),
-		limiter:    NewLoginRateLimiter(DefaultMaxLoginAttempts, DefaultLockoutDuration),
-		pending2FA: make(map[string]*pending2FAChallenge),
-		logger:     cfg.Logger.With(slog.String("subsystem", "panel")),
+		cfg:         cfg,
+		store:       cfg.Store,
+		fwdMgr:      cfg.FwdMgr,
+		soakRunner:  soakRunner,
+		alertMgr:    alertMgr,
+		broadcaster: broadcaster,
+		sessionMgr:  NewSessionManager(cfg.SessionTTL),
+		limiter:     NewLoginRateLimiter(DefaultMaxLoginAttempts, DefaultLockoutDuration),
+		pending2FA:  make(map[string]*pending2FAChallenge),
+		logger:      logger.With(slog.String("subsystem", "panel")),
 	}
 
 	s.setupRoutes()
@@ -177,6 +192,10 @@ func (s *Server) setupRoutes() {
 			pr.Get("/api/backup", s.handleDownloadBackup)
 			pr.Post("/api/restore", s.handleUploadRestore)
 
+			// Real-time Logs
+			pr.Get("/api/logs/stream", s.handleLogStream)
+			pr.Delete("/api/logs", s.handleClearLogs)
+
 			// Preview / Apply / Verify
 			pr.Post("/api/preview", s.handlePreview)
 			pr.Post("/api/apply", s.handleApply)
@@ -195,6 +214,11 @@ func (s *Server) setupRoutes() {
 	}
 
 	s.router = r
+}
+
+// Broadcaster returns the logging Broadcaster instance.
+func (s *Server) Broadcaster() *logging.Broadcaster {
+	return s.broadcaster
 }
 
 // Router returns the chi router (useful for httptest in tests).
@@ -277,6 +301,10 @@ func (s *Server) authMiddleware(next http.Handler) http.Handler {
 			if strings.HasPrefix(authHeader, "Bearer ") {
 				token = strings.TrimPrefix(authHeader, "Bearer ")
 			}
+		}
+
+		if token == "" {
+			token = r.URL.Query().Get("token")
 		}
 
 		if token == "" {
@@ -1250,3 +1278,71 @@ func (s *Server) handleVerify(w http.ResponseWriter, r *http.Request) {
 	}
 	s.writeJSON(w, http.StatusOK, res)
 }
+
+// --- Real-time Log Handlers ---
+
+func (s *Server) handleLogStream(w http.ResponseWriter, r *http.Request) {
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		s.writeError(w, http.StatusBadRequest, "streaming unsupported")
+		return
+	}
+
+	rc := http.NewResponseController(w)
+	_ = rc.SetWriteDeadline(time.Time{})
+
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache, no-transform")
+	w.Header().Set("Connection", "keep-alive")
+	w.Header().Set("X-Accel-Buffering", "no")
+
+	ch, history, unsubscribe := s.broadcaster.Subscribe(100)
+	defer unsubscribe()
+
+	// Replay recent history buffer
+	for _, entry := range history {
+		data, err := json.Marshal(entry)
+		if err != nil {
+			continue
+		}
+		if _, err := fmt.Fprintf(w, "data: %s\n\n", data); err != nil {
+			return
+		}
+	}
+	flusher.Flush()
+
+	ticker := time.NewTicker(15 * time.Second)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case entry, ok := <-ch:
+			if !ok {
+				return
+			}
+			_ = rc.SetWriteDeadline(time.Time{})
+			data, err := json.Marshal(entry)
+			if err != nil {
+				continue
+			}
+			if _, err := fmt.Fprintf(w, "data: %s\n\n", data); err != nil {
+				return
+			}
+			flusher.Flush()
+		case <-ticker.C:
+			_ = rc.SetWriteDeadline(time.Time{})
+			if _, err := fmt.Fprintf(w, ": ping\n\n"); err != nil {
+				return
+			}
+			flusher.Flush()
+		}
+	}
+}
+
+func (s *Server) handleClearLogs(w http.ResponseWriter, r *http.Request) {
+	s.broadcaster.Clear()
+	s.writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+}
+

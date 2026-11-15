@@ -136,3 +136,11 @@ export interface LoginResponse {
   token?: string;
   username?: string;
 }
+
+export interface LogEntry {
+  id?: number;
+  time: string;
+  level: string;
+  message: string;
+  attrs?: Record<string, any>;
+}

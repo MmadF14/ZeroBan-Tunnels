@@ -110,4 +110,6 @@ export const en = {
   restoreSuccess: 'Backup restored successfully!',
   save: 'Save Changes',
   cancel: 'Cancel',
+  topology: 'Tunnel Traffic Topology',
+  liveLogs: 'Live System Logs',
 };

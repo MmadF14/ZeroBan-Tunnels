@@ -111,5 +111,4 @@ acceptance check passing. Tick the box when done.
 - [x] **6.4 Multi-hop relay chaining.** Forwarding traffic through an intermediate bounce node
   (Iran -> Relay Kharej -> Target Kharej / Exit Node) with target_addr and target_port support
   in forward engine and web UI.
-- [ ] **6.5 Real-time log streaming & interactive traffic topology graph.** WebSocket live log stream
-  and graphical node connection visualizer in panel (inspired by Tunnel-Panel).
+- [x] **6.5 Real-time log streaming & interactive traffic topology graph.** Server-Sent Events (SSE) live log broadcast handler and streaming endpoint, full terminal log viewer in panel with level filtering/search/pause, and interactive traffic topology visualizer with multi-hop support (inspired by Tunnel-Panel).

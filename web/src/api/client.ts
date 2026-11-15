@@ -296,6 +296,10 @@ class ApiClient {
       body: JSON.stringify({ action, ...data }),
     });
   }
+
+  async clearLogs(): Promise<{ status: string }> {
+    return this.request<{ status: string }>('/api/logs', { method: 'DELETE' });
+  }
 }
 
 export const api = new ApiClient();

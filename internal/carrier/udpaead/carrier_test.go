@@ -3,6 +3,7 @@ package udpaead
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"math"
 	"math/bits"
 	"math/rand"
@@ -461,16 +462,32 @@ func TestPortHop_LiveTraffic(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	// Pick free base port
-	ln, err := net.ListenPacket("udp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	basePort := ln.LocalAddr().(*net.UDPAddr).Port
-	_ = ln.Close()
-
 	hopInterval := 100 * time.Millisecond
 	hopRange := 10
+
+	var basePort int
+	for port := 35000; port < 36000; port += hopRange + 5 {
+		free := true
+		var listeners []net.PacketConn
+		for p := port; p < port+hopRange+2; p++ {
+			ln, err := net.ListenPacket("udp", fmt.Sprintf("127.0.0.1:%d", p))
+			if err != nil {
+				free = false
+				break
+			}
+			listeners = append(listeners, ln)
+		}
+		for _, l := range listeners {
+			_ = l.Close()
+		}
+		if free {
+			basePort = port
+			break
+		}
+	}
+	if basePort == 0 {
+		t.Skip("could not find free port range for hop test")
+	}
 
 	iranCfg := Config{
 		TunnelName:  "zb-iran",

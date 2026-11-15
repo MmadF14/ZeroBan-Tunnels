@@ -110,4 +110,6 @@ export const fa = {
   restoreSuccess: 'اطلاعات با موفقیت بازیابی شدند!',
   save: 'ذخیره تغییرات',
   cancel: 'انصراف',
+  topology: 'توپولوژی ترافیک تانل (Traffic Topology)',
+  liveLogs: 'لاگ‌های زنده سامانه (Live Logs)',
 };

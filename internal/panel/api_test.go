@@ -9,11 +9,13 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/MmadF14/zeroban-tunnels/internal/agent"
 	"github.com/MmadF14/zeroban-tunnels/internal/config"
+	"github.com/MmadF14/zeroban-tunnels/internal/logging"
 	"github.com/MmadF14/zeroban-tunnels/internal/store"
 )
 
@@ -102,6 +104,8 @@ func TestAuthRequiredOnEveryRoute(t *testing.T) {
 		{http.MethodPost, "/api/settings/test-alert"},
 		{http.MethodGet, "/api/backup"},
 		{http.MethodPost, "/api/restore"},
+		{http.MethodGet, "/api/logs/stream"},
+		{http.MethodDelete, "/api/logs"},
 		{http.MethodPost, "/api/preview"},
 		{http.MethodPost, "/api/apply"},
 		{http.MethodPost, "/api/verify"},
@@ -717,3 +721,64 @@ func TestTelegram2FA_Flow(t *testing.T) {
 	}
 	_ = firstCode
 }
+
+func TestLogStreamAndClearAPI(t *testing.T) {
+	srv, st := setupTestServer(t, "")
+	router := srv.Router()
+
+	hash, _ := HashPassword("adminpass")
+	_ = st.SetSetting(context.Background(), "password_hash", hash)
+
+	// Login to get token
+	loginBody, _ := json.Marshal(LoginRequest{Username: "admin", Password: "adminpass"})
+	loginReq := httptest.NewRequest(http.MethodPost, "/api/auth/login", bytes.NewReader(loginBody))
+	loginRec := httptest.NewRecorder()
+	router.ServeHTTP(loginRec, loginReq)
+	var loginResp LoginResponse
+	_ = json.Unmarshal(loginRec.Body.Bytes(), &loginResp)
+	token := loginResp.Token
+
+	// Emit a log via Broadcaster
+	srv.Broadcaster().Broadcast(logging.LogEntry{
+		Message: "test log event 123",
+		Level:   "INFO",
+	})
+
+	// Request SSE stream with query param ?token=
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	streamReq := httptest.NewRequest(http.MethodGet, "/api/logs/stream?token="+token, nil).WithContext(ctx)
+	streamRec := httptest.NewRecorder()
+
+	go func() {
+		// Cancel context after 100ms so the streaming handler exits cleanly
+		time.Sleep(100 * time.Millisecond)
+		cancel()
+	}()
+
+	router.ServeHTTP(streamRec, streamReq)
+
+	if streamRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK for /api/logs/stream, got %d", streamRec.Code)
+	}
+	bodyStr := streamRec.Body.String()
+	if !strings.Contains(bodyStr, "test log event 123") {
+		t.Fatalf("expected log stream to contain 'test log event 123', got: %s", bodyStr)
+	}
+
+	// Test DELETE /api/logs clears history
+	delReq := httptest.NewRequest(http.MethodDelete, "/api/logs", nil)
+	delReq.Header.Set("Authorization", "Bearer "+token)
+	delRec := httptest.NewRecorder()
+	router.ServeHTTP(delRec, delReq)
+	if delRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 for DELETE /api/logs, got %d", delRec.Code)
+	}
+
+	_, history, unsub := srv.Broadcaster().Subscribe(10)
+	defer unsub()
+	if len(history) != 0 {
+		t.Fatalf("expected empty history after DELETE /api/logs, got %d", len(history))
+	}
+}
+
