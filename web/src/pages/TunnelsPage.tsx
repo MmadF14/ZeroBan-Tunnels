@@ -155,12 +155,19 @@ export const TunnelsPage: React.FC<TunnelsPageProps> = ({ onSelectTunnel, onNavi
   };
 
   // Filtered tunnels
-  const filteredTunnels = tunnels.filter((t) => {
+  const filteredTunnels = (tunnels || []).filter((t) => {
+    if (!t) return false;
+    const s = (search || '').trim().toLowerCase();
+    const nameStr = (t.name || '').toLowerCase();
+    const methodStr = (t.method || '').toLowerCase();
+    const portStr = String(t.port || '');
+    const subnetStr = (t.subnet || '').toLowerCase();
     const matchSearch =
-      t.name.toLowerCase().includes(search.toLowerCase()) ||
-      t.method.toLowerCase().includes(search.toLowerCase()) ||
-      String(t.port).includes(search) ||
-      t.subnet.toLowerCase().includes(search.toLowerCase());
+      !s ||
+      nameStr.includes(s) ||
+      methodStr.includes(s) ||
+      portStr.includes(s) ||
+      subnetStr.includes(s);
     const matchRole = roleFilter === 'all' || t.role === roleFilter;
     return matchSearch && matchRole;
   });

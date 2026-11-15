@@ -206,23 +206,24 @@ export const NewTunnelWizard: React.FC<NewTunnelWizardProps> = ({ onComplete, on
         {/* Pairing link */}
         {pairingLink && (
           <div className="space-y-2">
-            <label className="text-xs font-semibold text-slate-300">
+            <label className="text-sm font-semibold text-slate-300">
               لینک پیوند برای سرور دیگر (Setup Link):
             </label>
-            <div className="relative">
+            <div className="flex items-center gap-2">
               <input
                 type="text"
                 readOnly
+                dir="ltr"
                 value={pairingLink}
-                className="w-full bg-[#131e36] border border-slate-700/80 rounded-xl px-3.5 py-2.5 text-xs font-mono text-emerald-300 pr-24 select-all focus:outline-none"
+                className="flex-1 bg-[#131e36] border border-slate-700/80 rounded-xl px-3.5 py-3 text-xs font-mono text-emerald-300 select-all focus:outline-none focus:border-emerald-500"
               />
               <button
                 type="button"
                 onClick={() => copyToClipboard(pairingLink, 'link')}
-                className="absolute left-2 rtl:left-2 rtl:right-auto top-1/2 -translate-y-1/2 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-medium flex items-center gap-1.5 transition-colors shadow"
+                className="shrink-0 px-4 py-3 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors shadow"
               >
-                {copiedLink ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                <span>{copiedLink ? 'کپی شد' : 'کپی لینک'}</span>
+                {copiedLink ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+                <span>{copiedLink ? 'کپی شد!' : 'کپی لینک'}</span>
               </button>
             </div>
           </div>
@@ -230,24 +231,27 @@ export const NewTunnelWizard: React.FC<NewTunnelWizardProps> = ({ onComplete, on
 
         {/* Linux command */}
         <div className="space-y-2">
-          <label className="text-xs font-semibold text-slate-300 flex items-center gap-2">
+          <label className="text-sm font-semibold text-slate-300 flex items-center gap-2">
             <Terminal className="w-4 h-4 text-cyan-400" />
             <span>دستور اجرای مستقیم در سرور مقابل (Linux CLI):</span>
           </label>
-          <div className="relative">
-            <div className="w-full bg-black/60 border border-slate-700/80 rounded-xl px-3.5 py-3 text-xs font-mono text-slate-200 pr-28 select-all overflow-x-auto whitespace-pre">
+          <div className="flex items-center gap-2">
+            <div
+              dir="ltr"
+              className="flex-1 bg-black/60 border border-slate-700/80 rounded-xl px-3.5 py-3 text-xs font-mono text-slate-200 select-all overflow-x-auto whitespace-nowrap"
+            >
               {cliCmd}
             </div>
             <button
               type="button"
               onClick={() => copyToClipboard(cliCmd, 'cmd')}
-              className="absolute left-2 rtl:left-2 rtl:right-auto top-1/2 -translate-y-1/2 px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg text-xs font-medium flex items-center gap-1.5 transition-colors border border-slate-600"
+              className="shrink-0 px-4 py-3 bg-slate-800 hover:bg-slate-700 text-slate-200 hover:text-white rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors border border-slate-700 shadow"
             >
-              {copiedCmd ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-              <span>{copiedCmd ? 'کپی شد' : 'کپی دستور'}</span>
+              {copiedCmd ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
+              <span>{copiedCmd ? 'کپی شد!' : 'کپی دستور'}</span>
             </button>
           </div>
-          <p className="text-[11px] text-slate-400">
+          <p className="text-xs text-slate-400">
             دستور فوق را در ترمینال سرور دیگر وارد کنید تا هر دو سرور به صورت دوطرفه همگام و متصل گردند.
           </p>
         </div>

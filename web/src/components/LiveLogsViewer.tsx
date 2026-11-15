@@ -87,12 +87,13 @@ export const LiveLogsViewer: React.FC<LiveLogsViewerProps> = ({ maxEntries = 400
   };
 
   const filteredLogs = logs.filter((log) => {
-    if (filterLevel !== 'ALL' && log.level.toUpperCase() !== filterLevel) {
+    if (!log) return false;
+    if (filterLevel !== 'ALL' && (log.level || '').toUpperCase() !== filterLevel) {
       return false;
     }
     if (searchQuery.trim() !== '') {
       const q = searchQuery.toLowerCase();
-      const matchMsg = log.message.toLowerCase().includes(q);
+      const matchMsg = (log.message || '').toLowerCase().includes(q);
       const matchAttrs = log.attrs ? JSON.stringify(log.attrs).toLowerCase().includes(q) : false;
       return matchMsg || matchAttrs;
     }

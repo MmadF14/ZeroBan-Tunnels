@@ -3,21 +3,26 @@
 @tailwind utilities;
 
 @layer base {
+  html {
+    font-size: 16.5px; /* Comfortable 110% scale for crisp Persian & English typography */
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
   body {
-    @apply bg-dark-bg text-slate-100 font-sans;
+    @apply bg-dark-bg text-slate-100 font-sans text-sm;
   }
 }
 
 .glass-panel {
-  background: rgba(19, 30, 54, 0.7);
-  backdrop-filter: blur(12px);
-  border: 1px solid rgba(255, 255, 255, 0.07);
+  background: rgba(19, 30, 54, 0.75);
+  backdrop-filter: blur(14px);
+  border: 1px solid rgba(255, 255, 255, 0.08);
 }
 
 .glass-card {
-  background: rgba(15, 23, 42, 0.6);
-  backdrop-filter: blur(8px);
-  border: 1px solid rgba(255, 255, 255, 0.05);
+  background: rgba(15, 23, 42, 0.7);
+  backdrop-filter: blur(10px);
+  border: 1px solid rgba(255, 255, 255, 0.06);
 }
 
 .neon-border-emerald {
