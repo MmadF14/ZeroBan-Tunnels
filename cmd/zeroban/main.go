@@ -9,8 +9,10 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 	"time"
@@ -208,6 +210,8 @@ func runServe() error {
 	broadcaster := logging.NewBroadcaster(500)
 	logger := slog.New(broadcaster.Wrap(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo})))
 
+	ensureSystemDependencies(logger)
+
 	reconciler := agent.NewReconciler(st, fwdMgr, nil, nil, agent.Config{}, logger)
 	go func() {
 		_ = reconciler.Run(ctx)
@@ -387,4 +391,27 @@ func runSetPassword(newPass string, stdout io.Writer) error {
 	}
 	fmt.Fprintf(stdout, "admin password updated successfully to %q\n", newPass)
 	return nil
+}
+
+func ensureSystemDependencies(log *slog.Logger) {
+	if runtime.GOOS != "linux" || os.Geteuid() != 0 {
+		return
+	}
+	missingWg := false
+	if _, err := exec.LookPath("wg"); err != nil {
+		missingWg = true
+	}
+	if missingWg {
+		if _, err := exec.LookPath("apt-get"); err == nil {
+			log.Info("installing missing network tools (wireguard-tools, iptables, iproute2)...")
+			_ = exec.Command("apt-get", "update", "-qq").Run()
+			_ = exec.Command("apt-get", "install", "-y", "-qq", "wireguard-tools", "iptables", "iproute2").Run()
+		}
+	}
+	// Preload tunnel kernel modules
+	for _, mod := range []string{"wireguard", "ip_gre", "ipip", "sit"} {
+		_ = exec.Command("modprobe", mod).Run()
+	}
+	// Ensure IPv4 forwarding is active
+	_ = os.WriteFile("/proc/sys/net/ipv4/ip_forward", []byte("1\n"), 0644)
 }

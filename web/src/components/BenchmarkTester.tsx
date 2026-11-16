@@ -432,17 +432,19 @@ export const BenchmarkTester: React.FC<BenchmarkTesterProps> = ({ onSelectForTun
                             {r.direction === 'reverse' ? 'معکوس (Reverse)' : 'مستقیم (Direct)'}
                           </td>
                           <td className="py-3 px-3.5 text-slate-200">
-                            {r.status === 'blocked' ? (
-                              <span className="text-rose-400 font-sans">مسدود</span>
+                            {r.status === 'blocked' || r.status === 'failed' ? (
+                              <span className="text-rose-400 font-sans font-bold">
+                                {r.status === 'failed' ? 'خطای پیش‌نیاز' : 'مسدود'}
+                              </span>
                             ) : (
                               <span>{r.latency_ms} ms</span>
                             )}
                           </td>
                           <td className="py-3 px-3.5 text-slate-400">
-                            {r.status === 'blocked' ? '-' : `${r.jitter_ms} ms`}
+                            {r.status === 'blocked' || r.status === 'failed' ? '-' : `${r.jitter_ms} ms`}
                           </td>
                           <td className="py-3 px-3.5">
-                            {r.status === 'blocked' ? (
+                            {r.status === 'blocked' || r.status === 'failed' ? (
                               <span className="text-rose-400">100%</span>
                             ) : (
                               <span className={r.loss_percent > 2 ? 'text-amber-400' : 'text-emerald-400'}>
@@ -451,7 +453,7 @@ export const BenchmarkTester: React.FC<BenchmarkTesterProps> = ({ onSelectForTun
                             )}
                           </td>
                           <td className="py-3 px-3.5 font-semibold text-cyan-400">
-                            {r.status === 'blocked' ? '-' : (
+                            {r.status === 'blocked' || r.status === 'failed' ? '-' : (
                               r.speed_mbps >= 1000 
                                 ? `${(r.speed_mbps / 1000).toFixed(2)} Gbps` 
                                 : `${r.speed_mbps.toFixed(0)} Mbps`
@@ -466,7 +468,7 @@ export const BenchmarkTester: React.FC<BenchmarkTesterProps> = ({ onSelectForTun
                             )}
                           </td>
                           <td className="py-3 px-3.5 text-center font-sans">
-                            {onSelectForTunnel && r.status !== 'blocked' ? (
+                            {onSelectForTunnel && r.status !== 'blocked' && r.status !== 'failed' ? (
                               <button
                                 type="button"
                                 onClick={() => onSelectForTunnel(r.method, r.direction, benchmarkReport.iran_addr)}

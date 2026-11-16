@@ -281,8 +281,9 @@ func (s *Server) Start() error {
 
 	s.httpServer = &http.Server{
 		Handler:      s.router,
-		ReadTimeout:  15 * time.Second,
-		WriteTimeout: 15 * time.Second,
+		ReadTimeout:  60 * time.Second,
+		WriteTimeout: 60 * time.Second,
+		IdleTimeout:  120 * time.Second,
 	}
 
 	go func() {
@@ -739,7 +740,7 @@ func (s *Server) handleCreateTunnel(w http.ResponseWriter, r *http.Request) {
 				Proto:      proto,
 				PublicPort: spec.PublicPort,
 				DestPort:   spec.DestPort,
-				Mode:       config.ModePreserveIP,
+				Mode:       config.ModeSNAT,
 				Enabled:    true,
 			}
 			_ = s.store.CreateForward(r.Context(), f)

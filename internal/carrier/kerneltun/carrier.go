@@ -127,7 +127,10 @@ func (c *Carrier) Start(ctx context.Context) error {
 
 	// On Linux, invoke kernel network setup if running as root
 	if runtime.GOOS == "linux" {
-		c.setupLinuxTunnel()
+		if err := c.setupLinuxTunnel(); err != nil {
+			c.setState(carrier.StateDown)
+			return err
+		}
 	}
 
 	c.setState(carrier.StateUp)
@@ -136,7 +139,7 @@ func (c *Carrier) Start(ctx context.Context) error {
 }
 
 // setupLinuxTunnel applies netlink or ip link commands for the kernel tunnel.
-func (c *Carrier) setupLinuxTunnel() {
+func (c *Carrier) setupLinuxTunnel() error {
 	ifName := fmt.Sprintf("zb-%s", c.cfg.TunnelName)
 	c.log.Info("executing linux kernel interface configuration", slog.String("iface", ifName), slog.String("method", string(c.cfg.Method)))
 
@@ -156,7 +159,19 @@ func (c *Carrier) setupLinuxTunnel() {
 
 	switch c.cfg.Method {
 	case config.MethodWireGuard:
-		_ = exec.Command("ip", "link", "add", "dev", ifName, "type", "wireguard").Run()
+		_ = exec.Command("modprobe", "wireguard").Run()
+		if _, err := exec.LookPath("wg"); err != nil {
+			c.log.Warn("wireguard-tools (wg) not found; attempting auto-installation via apt-get...")
+			_ = exec.Command("apt-get", "update", "-qq").Run()
+			_ = exec.Command("apt-get", "install", "-y", "-qq", "wireguard-tools").Run()
+		}
+		if _, err := exec.LookPath("wg"); err != nil {
+			return fmt.Errorf("wireguard-tools (wg) is not installed; please run 'apt install -y wireguard-tools'")
+		}
+
+		if out, err := exec.Command("ip", "link", "add", "dev", ifName, "type", "wireguard").CombinedOutput(); err != nil {
+			return fmt.Errorf("ip link add wireguard: %s: %w", string(out), err)
+		}
 
 		myPriv, _ := deriveWGKey(c.cfg.Secret, string(c.cfg.Role))
 		var peerRole string
@@ -173,7 +188,9 @@ func (c *Carrier) setupLinuxTunnel() {
 		}
 
 		privFile := fmt.Sprintf("/tmp/.zb-wg-%s.key", c.cfg.TunnelName)
-		_ = os.WriteFile(privFile, []byte(myPriv+"\n"), 0600)
+		if err := os.WriteFile(privFile, []byte(myPriv+"\n"), 0600); err != nil {
+			return fmt.Errorf("write wireguard key: %w", err)
+		}
 		defer os.Remove(privFile)
 
 		allowedIPs := "10.88.0.0/16"
@@ -181,36 +198,49 @@ func (c *Carrier) setupLinuxTunnel() {
 			allowedIPs += "," + c.cfg.PeerIP + "/32"
 		}
 
+		var wgCmd *exec.Cmd
 		if c.cfg.Role == config.RoleKharej && c.cfg.RemoteAddr != "" {
 			peerEndpoint := net.JoinHostPort(c.cfg.RemoteAddr, strconv.Itoa(listenPort))
-			_ = exec.Command("wg", "set", ifName,
+			wgCmd = exec.Command("wg", "set", ifName,
 				"listen-port", strconv.Itoa(listenPort),
 				"private-key", privFile,
 				"peer", peerPub,
 				"endpoint", peerEndpoint,
 				"allowed-ips", allowedIPs,
 				"persistent-keepalive", "25",
-			).Run()
+			)
 		} else {
-			_ = exec.Command("wg", "set", ifName,
+			wgCmd = exec.Command("wg", "set", ifName,
 				"listen-port", strconv.Itoa(listenPort),
 				"private-key", privFile,
 				"peer", peerPub,
 				"allowed-ips", allowedIPs,
-			).Run()
+			)
+		}
+		if out, err := wgCmd.CombinedOutput(); err != nil {
+			return fmt.Errorf("wg set failed: %s: %w", string(out), err)
 		}
 		_ = exec.Command("iptables", "-I", "INPUT", "-p", "udp", "--dport", strconv.Itoa(listenPort), "-j", "ACCEPT").Run()
 
 	case config.MethodGRE, config.Method6to4GRE, config.MethodIP6GRE, config.MethodGRETAP, config.MethodIP6GRETAP, config.MethodEoIP:
-		_ = exec.Command("ip", "tunnel", "add", ifName, "mode", "gre", "remote", remote, "ttl", "255").Run()
+		_ = exec.Command("modprobe", "ip_gre").Run()
+		if out, err := exec.Command("ip", "tunnel", "add", ifName, "mode", "gre", "remote", remote, "ttl", "255").CombinedOutput(); err != nil {
+			return fmt.Errorf("ip tunnel add gre: %s: %w", string(out), err)
+		}
 		_ = exec.Command("iptables", "-I", "INPUT", "-p", "47", "-j", "ACCEPT").Run()
 
 	case config.MethodIPIP, config.MethodIPIP6, config.MethodIP6IP6, config.MethodGUEIPIP:
-		_ = exec.Command("ip", "tunnel", "add", ifName, "mode", "ipip", "remote", remote, "ttl", "255").Run()
+		_ = exec.Command("modprobe", "ipip").Run()
+		if out, err := exec.Command("ip", "tunnel", "add", ifName, "mode", "ipip", "remote", remote, "ttl", "255").CombinedOutput(); err != nil {
+			return fmt.Errorf("ip tunnel add ipip: %s: %w", string(out), err)
+		}
 		_ = exec.Command("iptables", "-I", "INPUT", "-p", "4", "-j", "ACCEPT").Run()
 
 	case config.MethodSIT, config.Method6to4:
-		_ = exec.Command("ip", "tunnel", "add", ifName, "mode", "sit", "remote", remote, "ttl", "255").Run()
+		_ = exec.Command("modprobe", "sit").Run()
+		if out, err := exec.Command("ip", "tunnel", "add", ifName, "mode", "sit", "remote", remote, "ttl", "255").CombinedOutput(); err != nil {
+			return fmt.Errorf("ip tunnel add sit: %s: %w", string(out), err)
+		}
 		_ = exec.Command("iptables", "-I", "INPUT", "-p", "41", "-j", "ACCEPT").Run()
 
 	case config.MethodVXLAN:
@@ -218,11 +248,15 @@ func (c *Carrier) setupLinuxTunnel() {
 		if dstPort <= 0 {
 			dstPort = 4789
 		}
-		_ = exec.Command("ip", "link", "add", ifName, "type", "vxlan", "id", "100", "remote", remote, "dstport", strconv.Itoa(dstPort)).Run()
+		if out, err := exec.Command("ip", "link", "add", ifName, "type", "vxlan", "id", "100", "remote", remote, "dstport", strconv.Itoa(dstPort)).CombinedOutput(); err != nil {
+			return fmt.Errorf("ip link add vxlan: %s: %w", string(out), err)
+		}
 		_ = exec.Command("iptables", "-I", "INPUT", "-p", "udp", "--dport", strconv.Itoa(dstPort), "-j", "ACCEPT").Run()
 
 	default:
-		_ = exec.Command("ip", "tunnel", "add", ifName, "mode", "gre", "remote", remote, "ttl", "255").Run()
+		if out, err := exec.Command("ip", "tunnel", "add", ifName, "mode", "gre", "remote", remote, "ttl", "255").CombinedOutput(); err != nil {
+			return fmt.Errorf("ip tunnel add default: %s: %w", string(out), err)
+		}
 	}
 
 	if c.cfg.LocalIP != "" && c.cfg.PeerIP != "" {
@@ -230,7 +264,10 @@ func (c *Carrier) setupLinuxTunnel() {
 	} else if c.cfg.LocalIP != "" {
 		_ = exec.Command("ip", "addr", "add", c.cfg.LocalIP+"/30", "dev", ifName).Run()
 	}
-	_ = exec.Command("ip", "link", "set", "dev", ifName, "mtu", strconv.Itoa(mtu), "up").Run()
+	if out, err := exec.Command("ip", "link", "set", "dev", ifName, "mtu", strconv.Itoa(mtu), "up").CombinedOutput(); err != nil {
+		return fmt.Errorf("ip link set up: %s: %w", string(out), err)
+	}
+	return nil
 }
 
 // Send sends one packet through the carrier.

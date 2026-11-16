@@ -91,6 +91,43 @@ preflight() {
 	fi
 }
 
+install_dependencies() {
+	if [ "$DRY_RUN" = 1 ]; then
+		log "would install wireguard-tools, iptables, iproute2, curl, tar"
+		return 0
+	fi
+	log "ensuring system dependencies (wireguard-tools, iptables, iproute2)..."
+	if command -v apt-get >/dev/null 2>&1; then
+		export DEBIAN_FRONTEND=noninteractive
+		apt-get update -qq || true
+		apt-get install -y -qq wireguard-tools iptables iproute2 curl tar >/dev/null 2>&1 || {
+			warn "apt-get install of some dependencies failed; attempting minimal install"
+			apt-get install -y wireguard-tools iptables iproute2 || true
+		}
+	elif command -v dnf >/dev/null 2>&1; then
+		dnf install -y wireguard-tools iptables iproute curl tar || true
+	elif command -v yum >/dev/null 2>&1; then
+		yum install -y wireguard-tools iptables iproute curl tar || true
+	elif command -v pacman >/dev/null 2>&1; then
+		pacman -Sy --noconfirm wireguard-tools iptables iproute2 curl tar || true
+	fi
+
+	# Preload tunnel kernel modules
+	for mod in wireguard ip_gre ipip sit; do
+		modprobe "$mod" 2>/dev/null || true
+	done
+
+	# Enable IPv4 forwarding
+	if [ -w /proc/sys/net/ipv4/ip_forward ]; then
+		echo 1 > /proc/sys/net/ipv4/ip_forward || true
+	fi
+	if [ -f /etc/sysctl.conf ]; then
+		if ! grep -q "^net.ipv4.ip_forward=1" /etc/sysctl.conf; then
+			echo "net.ipv4.ip_forward=1" >> /etc/sysctl.conf || true
+		fi
+	fi
+}
+
 resolve_version() {
 	[ "$VERSION" = latest ] || return 0
 	if [ "$DRY_RUN" = 1 ]; then
@@ -243,6 +280,7 @@ EOF
 main() {
 	parse_args "$@"
 	preflight
+	install_dependencies
 	local arch
 	arch=$(detect_arch)
 	WORK=$(mktemp -d)
