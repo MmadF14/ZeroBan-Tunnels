@@ -41,11 +41,29 @@ export const NewTunnelWizard: React.FC<NewTunnelWizardProps> = ({ preset, onComp
   // Auto-populate from preset (e.g. from benchmark "Create Tunnel" action)
   useEffect(() => {
     if (preset) {
-      if (preset.method) setMethod(preset.method as Method);
-      if (preset.direction === 'reverse' || preset.direction === 'direct') setTunnelMode(preset.direction);
+      if (preset.method) {
+        const m = preset.method as Method;
+        setMethod(m);
+        if (m === 'tls-rev' || m === 'rathole') {
+          setTunnelMode('reverse');
+        } else if (m === 'ss-aead') {
+          setTunnelMode('direct');
+        } else if (preset.direction === 'reverse' || preset.direction === 'direct') {
+          setTunnelMode(preset.direction);
+        }
+      }
       if (preset.remoteIP) setRemoteIP(preset.remoteIP);
     }
   }, [preset]);
+
+  const handleMethodChange = (newMethod: Method) => {
+    setMethod(newMethod);
+    if (newMethod === 'tls-rev' || newMethod === 'rathole') {
+      setTunnelMode('reverse');
+    } else if (newMethod === 'ss-aead' || newMethod.startsWith('6to4') || newMethod === 'gre' || newMethod === 'ipip' || newMethod === 'sit' || newMethod === 'vxlan') {
+      setTunnelMode('direct');
+    }
+  };
 
   // Advanced fields (optional, auto-populated by backend)
   const [advancedOpen, setAdvancedOpen] = useState(false);
@@ -231,6 +249,17 @@ export const NewTunnelWizard: React.FC<NewTunnelWizardProps> = ({ preset, onComp
           </div>
         </div>
 
+        {/* Pairing instruction notice */}
+        <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs space-y-1.5">
+          <div className="font-bold flex items-center gap-2 text-amber-400">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            <span>مرحله نهایی برای فعال‌سازی و برقراری ارتباط (Connect):</span>
+          </div>
+          <p className="text-slate-300 text-[11px] leading-relaxed">
+            این تانل در حال حاضر روی این سرور ایجاد شده است. برای این‌که وضعیت تانل سبز (Active / UP) شود، <strong>حتماً باید لینک زیر را در سرور دیگر (در صفحه «پیوند تانل» یا با ترمینال)</strong> وارد کنید تا هر دو سرور به یکدیگر متصل شوند.
+          </p>
+        </div>
+
         {/* Pairing link */}
         {pairingLink && (
           <div className="space-y-2">
@@ -356,16 +385,27 @@ export const NewTunnelWizard: React.FC<NewTunnelWizardProps> = ({ preset, onComp
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-              حالت اتصال (Tunnel mode)
+            <label className="block text-xs font-semibold text-slate-300 mb-1.5 flex items-center justify-between">
+              <span>حالت اتصال (Tunnel mode)</span>
+              {(method === 'tls-rev' || method === 'rathole') && (
+                <span className="text-[10px] text-amber-400 font-sans">فقط معکوس (Reverse Only)</span>
+              )}
+              {method === 'ss-aead' && (
+                <span className="text-[10px] text-cyan-400 font-sans">فقط مستقیم (Direct Only)</span>
+              )}
             </label>
             <select
               value={tunnelMode}
+              disabled={method === 'tls-rev' || method === 'rathole' || method === 'ss-aead'}
               onChange={(e) => setTunnelMode(e.target.value as any)}
-              className="w-full bg-[#131e36] border border-slate-700/80 rounded-xl px-3.5 py-2.5 text-xs text-slate-200 focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 transition-colors"
+              className="w-full bg-[#131e36] border border-slate-700/80 rounded-xl px-3.5 py-2.5 text-xs text-slate-200 focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 transition-colors disabled:opacity-75 disabled:cursor-not-allowed"
             >
-              <option value="direct">مستقیم (DIRECT — ارتباط مستقیم به پورت)</option>
-              <option value="reverse">معکوس (REVERSE — سرور خارج شماره‌گیری می‌کند)</option>
+              {method !== 'tls-rev' && method !== 'rathole' && (
+                <option value="direct">مستقیم (DIRECT — ارتباط مستقیم به پورت)</option>
+              )}
+              {method !== 'ss-aead' && (
+                <option value="reverse">معکوس (REVERSE — سرور خارج شماره‌گیری می‌کند)</option>
+              )}
             </select>
           </div>
         </div>
@@ -378,7 +418,7 @@ export const NewTunnelWizard: React.FC<NewTunnelWizardProps> = ({ preset, onComp
             </label>
             <select
               value={method}
-              onChange={(e) => setMethod(e.target.value as Method)}
+              onChange={(e) => handleMethodChange(e.target.value as Method)}
               className="w-full bg-[#131e36] border border-slate-700/80 rounded-xl px-3.5 py-2.5 text-xs text-slate-200 focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 transition-colors font-mono"
             >
               <optgroup label="حامل‌های ضد فیلتر و رمزگذاری‌شده (Anti-DPI & Encrypted)">

@@ -69,6 +69,7 @@ type Server struct {
 	router       chi.Router
 	httpServer   *http.Server
 	listener     net.Listener
+	udpListener  net.PacketConn
 	mu           sync.Mutex
 	running      bool
 }
@@ -254,6 +255,23 @@ func (s *Server) Start() error {
 	s.listener = ln
 	s.running = true
 
+	// Also listen on UDP for live UDP-AEAD echo probes
+	if udpLn, err := net.ListenPacket("udp", s.cfg.ListenAddr); err == nil {
+		s.udpListener = udpLn
+		go func() {
+			buf := make([]byte, 2048)
+			for {
+				n, addr, err := udpLn.ReadFrom(buf)
+				if err != nil {
+					return
+				}
+				if n > 0 && n <= 1024 {
+					_, _ = udpLn.WriteTo(buf[:n], addr)
+				}
+			}
+		}()
+	}
+
 	s.httpServer = &http.Server{
 		Handler:      s.router,
 		ReadTimeout:  15 * time.Second,
@@ -295,6 +313,9 @@ func (s *Server) Stop(ctx context.Context) error {
 		return nil
 	}
 	s.running = false
+	if s.udpListener != nil {
+		_ = s.udpListener.Close()
+	}
 	return s.httpServer.Shutdown(ctx)
 }
 
