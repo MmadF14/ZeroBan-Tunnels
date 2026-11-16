@@ -24,27 +24,30 @@ func setupPolicyRouting(cfg Config) error {
 	// 1. Ensure ip rule: fwmark <mark> lookup <tableID>
 	ruleOut, _ := sysutil.Run(context.Background(), 2*time.Second, "ip", "rule", "show")
 	if !strings.Contains(string(ruleOut), fmt.Sprintf("lookup %s", tableStr)) && !strings.Contains(string(ruleOut), fmt.Sprintf("lookup %d", cfg.TableID)) {
-		_, err := sysutil.Run(context.Background(), 2*time.Second, "ip", "rule", "add", "fwmark", markHex, "table", tableStr, "pref", "1000")
-		if err != nil && !strings.Contains(err.Error(), "File exists") {
-			// Non-fatal if already exists
-		}
+		_, _ = sysutil.Run(context.Background(), 2*time.Second, "ip", "rule", "add", "fwmark", markHex, "table", tableStr, "pref", "1000")
 	}
 
-	// 2. Ensure default route in tableID via tunnel interface
+	// 2. Ensure subnet route exists in tableID
+	if cfg.Subnet != "" {
+		_, _ = sysutil.Run(context.Background(), 2*time.Second, "ip", "route", "replace", cfg.Subnet, "dev", iface, "table", tableStr)
+	}
+
+	// 3. Ensure default route in tableID via tunnel interface
 	var routeErr error
 	if cfg.IranIP.IsValid() {
-		_, routeErr = sysutil.Run(context.Background(), 2*time.Second, "ip", "route", "replace", "default", "via", cfg.IranIP.String(), "dev", iface, "table", tableStr)
-	} else {
+		_, routeErr = sysutil.Run(context.Background(), 2*time.Second, "ip", "route", "replace", "default", "via", cfg.IranIP.String(), "dev", iface, "onlink", "table", tableStr)
+	}
+	if routeErr != nil || !cfg.IranIP.IsValid() {
 		_, routeErr = sysutil.Run(context.Background(), 2*time.Second, "ip", "route", "replace", "default", "dev", iface, "table", tableStr)
 	}
 	if routeErr != nil {
 		return fmt.Errorf("ip route replace default dev %s table %s: %w", iface, tableStr, routeErr)
 	}
 
-	// 3. Configure rp_filter (loose mode = 2) so incoming packets with external source IPs are not dropped
+	// 4. Configure rp_filter (loose mode = 2) so incoming packets with external source IPs are not dropped
 	_ = setRPFilter(iface, 2)
 
-	// 4. Ensure ipv4 forwarding is enabled
+	// 5. Ensure ipv4 forwarding is enabled
 	_ = ensureIPForwarding()
 
 	return nil
@@ -65,15 +68,18 @@ func checkPolicyRoutingDrift(cfg Config) (bool, error) {
 	tableStr := strconv.Itoa(cfg.TableID)
 	out, err := sysutil.Run(context.Background(), 2*time.Second, "ip", "route", "show", "table", tableStr)
 	if err != nil {
-		return false, err
+		// When table does not exist yet or has no routes, Linux returns exit status 2:
+		// "Error: ipv4: FIB table does not exist. Dump terminated".
+		// That means policy route is missing -> DRIFT detected, return true, nil so reconciler applies it.
+		return true, nil
 	}
-	if !strings.Contains(string(out), "default") || !strings.Contains(string(out), cfg.IfaceName()) {
+	if !strings.Contains(string(out), cfg.IfaceName()) {
 		return true, nil
 	}
 
 	ruleOut, err := sysutil.Run(context.Background(), 2*time.Second, "ip", "rule", "show")
 	if err != nil {
-		return false, err
+		return true, nil
 	}
 	if !strings.Contains(string(ruleOut), fmt.Sprintf("lookup %s", tableStr)) && !strings.Contains(string(ruleOut), fmt.Sprintf("lookup %d", cfg.TableID)) {
 		return true, nil

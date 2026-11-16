@@ -32,7 +32,7 @@ export const NewTunnelWizard: React.FC<NewTunnelWizardProps> = ({ preset, onComp
 
   // Primary form fields
   const [role, setRole] = useState<Role>('iran');
-  const [tunnelMode, setTunnelMode] = useState<'direct' | 'reverse'>('direct');
+  const [tunnelMode, setTunnelMode] = useState<'direct' | 'reverse'>('reverse');
   const [method, setMethod] = useState<Method>('udp-aead');
   const [remoteIP, setRemoteIP] = useState('');
   const [backupMethod, setBackupMethod] = useState<string>('');

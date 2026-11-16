@@ -207,6 +207,12 @@ func (in *TunnelInput) ToTunnel(ctx context.Context, st *store.Store) (*config.T
 		}
 	}
 
+	p := strings.ToLower(t.Profile)
+	isDirect := strings.Contains(p, "direct") || strings.Contains(p, "forward")
+	if isDirect && in.RemoteIP != "" {
+		t.ActiveAddr = in.RemoteIP
+	}
+
 	cleanSubnet := strings.TrimSpace(in.Subnet)
 	if cleanSubnet != "" && !strings.Contains(cleanSubnet, "/") {
 		cleanSubnet += "/30"
