@@ -92,6 +92,7 @@ type channel struct {
 	closeChan chan struct{}
 	sendNonce atomic.Uint64
 	recvNonce atomic.Uint64
+	writeMu   sync.Mutex
 }
 
 // New creates a new rathole carrier instance.
@@ -275,11 +276,25 @@ func (c *Carrier) Close() error {
 func tuneSocket(conn net.Conn) {
 	if tc, ok := conn.(*net.TCPConn); ok {
 		_ = tc.SetNoDelay(true)
-		_ = tc.SetReadBuffer(1024 * 1024)
-		_ = tc.SetWriteBuffer(1024 * 1024)
+		_ = tc.SetReadBuffer(4 * 1024 * 1024)
+		_ = tc.SetWriteBuffer(4 * 1024 * 1024)
 		_ = tc.SetKeepAlive(true)
 		_ = tc.SetKeepAlivePeriod(15 * time.Second)
 	}
+}
+
+func (ch *channel) writeFrame(aead cipher.AEAD, frameType byte, data []byte) error {
+	ch.writeMu.Lock()
+	defer ch.writeMu.Unlock()
+
+	buf := make([]byte, 1+len(data))
+	buf[0] = frameType
+	copy(buf[1:], data)
+
+	_ = ch.conn.SetWriteDeadline(time.Now().Add(5 * time.Second))
+	err := writeChunk(ch.conn, aead, &ch.sendNonce, buf)
+	_ = ch.conn.SetWriteDeadline(time.Time{})
+	return err
 }
 
 func makeNonce(val uint64) [12]byte {
@@ -444,13 +459,16 @@ func (c *Carrier) workerLoop(workerID uint32) {
 		ch.lastPong.Store(time.Now().UnixNano())
 
 		// Send Auth chunk
+		ch.writeMu.Lock()
 		_ = conn.SetDeadline(time.Now().Add(defaultAuthTimeout))
 		authBuf := c.createAuth(workerID)
-		if err := writeChunk(conn, c.sendAEAD, &ch.sendNonce, authBuf); err != nil {
+		err = writeChunk(conn, c.sendAEAD, &ch.sendNonce, authBuf)
+		_ = conn.SetDeadline(time.Time{})
+		ch.writeMu.Unlock()
+		if err != nil {
 			_ = conn.Close()
 			continue
 		}
-		_ = conn.SetDeadline(time.Time{})
 
 		c.addChannel(ch)
 		c.runChannel(ch)
@@ -528,13 +546,10 @@ func (c *Carrier) runChannel(ch *channel) {
 					return
 				}
 
-				var pingFrame [9]byte
-				pingFrame[0] = framePing
-				binary.BigEndian.PutUint64(pingFrame[1:9], uint64(time.Now().UnixNano()))
+				var pingData [8]byte
+				binary.BigEndian.PutUint64(pingData[:], uint64(time.Now().UnixNano()))
 
-				_ = ch.conn.SetWriteDeadline(time.Now().Add(2 * time.Second))
-				err := writeChunk(ch.conn, c.sendAEAD, &ch.sendNonce, pingFrame[:])
-				_ = ch.conn.SetWriteDeadline(time.Time{})
+				err := ch.writeFrame(c.sendAEAD, framePing, pingData[:])
 				if err != nil {
 					c.closeChannel(ch)
 					return
@@ -557,11 +572,7 @@ func (c *Carrier) runChannel(ch *channel) {
 					return
 				}
 
-				buf := make([]byte, 1+len(pkt))
-				buf[0] = frameData
-				copy(buf[1:], pkt)
-
-				err := writeChunk(ch.conn, c.sendAEAD, &ch.sendNonce, buf)
+				err := ch.writeFrame(c.sendAEAD, frameData, pkt)
 				if err != nil {
 					c.closeChannel(ch)
 					return
@@ -590,12 +601,9 @@ func (c *Carrier) runChannel(ch *channel) {
 			switch payload[0] {
 			case framePing:
 				if len(payload) >= 9 {
-					var pongBuf [9]byte
-					pongBuf[0] = framePong
-					copy(pongBuf[1:9], payload[1:9])
-					_ = ch.conn.SetWriteDeadline(time.Now().Add(2 * time.Second))
-					_ = writeChunk(ch.conn, c.sendAEAD, &ch.sendNonce, pongBuf[:])
-					_ = ch.conn.SetWriteDeadline(time.Time{})
+					var pongBuf [8]byte
+					copy(pongBuf[:], payload[1:9])
+					_ = ch.writeFrame(c.sendAEAD, framePong, pongBuf[:])
 				}
 
 			case framePong:

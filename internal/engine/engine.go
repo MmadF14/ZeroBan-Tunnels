@@ -151,7 +151,8 @@ func (e *Engine) pumpTunToCarrier(ctx context.Context, bufSize int) error {
 			continue
 		}
 
-		pkt := buf[:n]
+		pkt := make([]byte, n)
+		copy(pkt, buf[:n])
 		if sendErr := e.carrier.Send(pkt); sendErr != nil {
 			e.counters.IncQueueDrop()
 			e.rl.Log(slog.LevelWarn, "carrier_send_drop", "carrier send drop",

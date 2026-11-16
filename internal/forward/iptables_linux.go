@@ -53,6 +53,7 @@ func (b *iptablesBackend) Apply(ctx context.Context, cfg Config) error {
 		if err := b.run(ctx, "-t", "mangle", "-A", "ZB-FORWARD", "-o", iface, "-p", "tcp", "--tcp-flags", "SYN,RST", "SYN", "-j", "TCPMSS", "--clamp-mss-to-pmtu"); err != nil {
 			return err
 		}
+		_ = b.run(ctx, "-t", "mangle", "-A", "ZB-FORWARD", "-i", iface, "-p", "tcp", "--tcp-flags", "SYN,RST", "SYN", "-j", "TCPMSS", "--clamp-mss-to-pmtu")
 
 		// 3. Accounting rules for each peer
 		for _, p := range cfg.Peers {

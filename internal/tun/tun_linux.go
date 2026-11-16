@@ -91,6 +91,7 @@ func configure(name string, cfg Config) error {
 	if err := netlink.LinkSetMTU(link, cfg.MTU); err != nil {
 		return fmt.Errorf("tun %s: set mtu %d: %w", name, cfg.MTU, err)
 	}
+	_ = netlink.LinkSetTxQLen(link, 10000)
 	if err := netlink.LinkSetUp(link); err != nil {
 		return fmt.Errorf("tun %s: set up: %w", name, err)
 	}

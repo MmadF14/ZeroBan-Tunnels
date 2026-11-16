@@ -25,7 +25,7 @@ const (
 	defaultDeadAfter         = 20 * time.Second
 	defaultKeepaliveInterval = 5 * time.Second
 	defaultRateLimitWindow   = 5 * time.Second
-	defaultRecvQueueSize     = 512
+	defaultRecvQueueSize     = 8192
 )
 
 // Config holds settings for a Carrier instance.
@@ -220,6 +220,8 @@ func (c *Carrier) Start(ctx context.Context) error {
 		c.setState(carrier.StateDown)
 		return fmt.Errorf("udpaead: listen udp %v: %w", laddr, err)
 	}
+	_ = conn.SetReadBuffer(4 * 1024 * 1024)
+	_ = conn.SetWriteBuffer(4 * 1024 * 1024)
 	c.conn = conn
 
 	// If server with hopping, also open previous slot port for smooth transition
