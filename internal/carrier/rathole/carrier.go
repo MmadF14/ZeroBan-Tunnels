@@ -23,14 +23,14 @@ import (
 )
 
 const (
-	defaultPoolSize    = 4
-	defaultPingInterval = 2 * time.Second
-	defaultPongTimeout  = 6 * time.Second
-	defaultAuthTimeout  = 5 * time.Second
+	defaultPoolSize     = 6
+	defaultPingInterval = 5 * time.Second
+	defaultPongTimeout  = 30 * time.Second
+	defaultAuthTimeout  = 10 * time.Second
 	authFrameSize       = 44
-	maxClockSkew        = 60 * time.Second
-	recvQueueSize       = 2048
-	channelQueueSize    = 1024
+	maxClockSkew        = 7 * 24 * time.Hour
+	recvQueueSize       = 8192
+	channelQueueSize    = 4096
 	tagSize             = 16
 	maxChunkPayload     = 65535
 
@@ -561,9 +561,7 @@ func (c *Carrier) runChannel(ch *channel) {
 				buf[0] = frameData
 				copy(buf[1:], pkt)
 
-				_ = ch.conn.SetWriteDeadline(time.Now().Add(5 * time.Second))
 				err := writeChunk(ch.conn, c.sendAEAD, &ch.sendNonce, buf)
-				_ = ch.conn.SetWriteDeadline(time.Time{})
 				if err != nil {
 					c.closeChannel(ch)
 					return

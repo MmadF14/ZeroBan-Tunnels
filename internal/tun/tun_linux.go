@@ -72,8 +72,21 @@ func configure(name string, cfg Config) error {
 		return fmt.Errorf("tun %s: find link: %w", name, err)
 	}
 	addr := &netlink.Addr{IPNet: hostNet(cfg.Local), Peer: hostNet(cfg.Peer)}
-	if err := netlink.AddrAdd(link, addr); err != nil {
-		return fmt.Errorf("tun %s: add address %v peer %v: %w", name, cfg.Local, cfg.Peer, err)
+	addrs, err := netlink.AddrList(link, netlink.FAMILY_V4)
+	hasAddr := false
+	if err == nil {
+		for _, a := range addrs {
+			if a.IP.Equal(cfg.Local.AsSlice()) {
+				hasAddr = true
+			} else {
+				_ = netlink.AddrDel(link, &a)
+			}
+		}
+	}
+	if !hasAddr {
+		if err := netlink.AddrAdd(link, addr); err != nil {
+			return fmt.Errorf("tun %s: add address %v peer %v: %w", name, cfg.Local, cfg.Peer, err)
+		}
 	}
 	if err := netlink.LinkSetMTU(link, cfg.MTU); err != nil {
 		return fmt.Errorf("tun %s: set mtu %d: %w", name, cfg.MTU, err)

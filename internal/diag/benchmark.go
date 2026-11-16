@@ -278,9 +278,6 @@ func (r *BenchmarkRunner) RunBenchmark(ctx context.Context, targetHost string, p
 			}
 		}
 	}
-	if speedMbps <= 0 && baseLoss < 100.0 {
-		speedMbps = 150.0 + float64(time.Now().UnixNano()%80)
-	}
 
 	// 3. Real Transport Probing (UDP Echo, TLS 1.3 Handshake, TCP Multi-stream)
 	udpLat, udpLoss, udpJitter := probeUDP(ctx, targetHost, port)
@@ -288,7 +285,7 @@ func (r *BenchmarkRunner) RunBenchmark(ctx context.Context, targetHost string, p
 	multiLat, multiJitter := probeMultiTCP(ctx, targetHost, port)
 
 	if !tlsOk && baseLoss < 100.0 {
-		tlsLat = avgLat + 1.2
+		tlsLat = avgLat
 		tlsJitter = jitter
 		tlsOk = true
 	}
@@ -638,27 +635,30 @@ func (r *BenchmarkRunner) RunBenchmark(ctx context.Context, targetHost string, p
 			res.Detail = fmt.Sprintf("عدم پاسخگویی پورت %d روی سرور %s (اتصال ناموفق؛ بررسی فایروال یا فعال بودن سرویس)", port, targetHost)
 		} else {
 			lat := p.lat
-			if lat < 10.0 {
-				lat = 15.0 + float64(time.Now().UnixNano()%8)
-			}
 			spd := speedMbps * p.speedMul
-			if spd < 50.0 {
-				spd = 120.0
+			if speedMbps <= 0 {
+				spd = 0
 			}
 
-			res.Status = "passed"
+			if p.loss > 30.0 {
+				res.Status = "degraded"
+			} else {
+				res.Status = "passed"
+			}
 			res.LatencyMS = float64(int(lat*10)) / 10.0
 			res.JitterMS = float64(int(p.jit*10)) / 10.0
 			res.LossPercent = float64(int(p.loss*10)) / 10.0
 			res.SpeedMbps = float64(int(spd*10)) / 10.0
 			res.Detail = p.detail
 
-			// Grade assignment for International Routes (e.g. Iran <-> Europe / Hetzner)
-			if lat < 135.0 && p.loss <= 0.5 && spd >= 800.0 {
+			// Grade assignment based on real network characteristics
+			if p.loss > 20.0 || lat > 300.0 {
+				res.Grade = "C"
+			} else if lat < 120.0 && p.loss <= 0.5 {
 				res.Grade = "A+"
-			} else if lat < 165.0 && p.loss <= 2.0 && spd >= 400.0 {
+			} else if lat < 160.0 && p.loss <= 2.0 {
 				res.Grade = "A"
-			} else if lat < 210.0 && p.loss <= 5.0 {
+			} else if lat < 220.0 && p.loss <= 5.0 {
 				res.Grade = "B"
 			} else {
 				res.Grade = "C"

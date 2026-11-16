@@ -2,8 +2,13 @@ package kerneltun
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/base64"
 	"fmt"
 	"log/slog"
+	"net"
+	"os"
 	"os/exec"
 	"runtime"
 	"strconv"
@@ -11,7 +16,26 @@ import (
 
 	"github.com/MmadF14/zeroban-tunnels/internal/carrier"
 	"github.com/MmadF14/zeroban-tunnels/internal/config"
+	"golang.org/x/crypto/curve25519"
 )
+
+// deriveWGKey derives a Curve25519 private and public keypair for WireGuard deterministically.
+func deriveWGKey(secret []byte, role string) (string, string) {
+	mac := hmac.New(sha256.New, secret)
+	mac.Write([]byte("zeroban-wireguard-key-v1:" + role))
+	derived := mac.Sum(nil)
+
+	var priv [32]byte
+	copy(priv[:], derived)
+	priv[0] &= 248
+	priv[31] &= 127
+	priv[31] |= 64
+
+	var pub [32]byte
+	curve25519.ScalarBaseMult(&pub, &priv)
+
+	return base64.StdEncoding.EncodeToString(priv[:]), base64.StdEncoding.EncodeToString(pub[:])
+}
 
 // Config specifies parameters for a kernel-managed tunnel.
 type Config struct {
@@ -114,33 +138,97 @@ func (c *Carrier) Start(ctx context.Context) error {
 // setupLinuxTunnel applies netlink or ip link commands for the kernel tunnel.
 func (c *Carrier) setupLinuxTunnel() {
 	ifName := fmt.Sprintf("zb-%s", c.cfg.TunnelName)
-	c.log.Debug("executing linux kernel interface configuration", slog.String("iface", ifName))
+	c.log.Info("executing linux kernel interface configuration", slog.String("iface", ifName), slog.String("method", string(c.cfg.Method)))
 
 	// Clean up any stale interface first
 	_ = exec.Command("ip", "link", "del", ifName).Run()
 	_ = exec.Command("ip", "tunnel", "del", ifName).Run()
 
+	mtu := c.cfg.MTU
+	if mtu <= 0 {
+		mtu = 1420
+	}
+
+	remote := c.cfg.RemoteAddr
+	if remote == "" {
+		remote = "any"
+	}
+
 	switch c.cfg.Method {
 	case config.MethodWireGuard:
 		_ = exec.Command("ip", "link", "add", "dev", ifName, "type", "wireguard").Run()
+
+		myPriv, _ := deriveWGKey(c.cfg.Secret, string(c.cfg.Role))
+		var peerRole string
+		if c.cfg.Role == config.RoleIran {
+			peerRole = string(config.RoleKharej)
+		} else {
+			peerRole = string(config.RoleIran)
+		}
+		_, peerPub := deriveWGKey(c.cfg.Secret, peerRole)
+
+		listenPort := c.cfg.Port
+		if listenPort <= 0 {
+			listenPort = 51820
+		}
+
+		privFile := fmt.Sprintf("/tmp/.zb-wg-%s.key", c.cfg.TunnelName)
+		_ = os.WriteFile(privFile, []byte(myPriv+"\n"), 0600)
+		defer os.Remove(privFile)
+
+		allowedIPs := "10.88.0.0/16"
+		if c.cfg.PeerIP != "" {
+			allowedIPs += "," + c.cfg.PeerIP + "/32"
+		}
+
+		if c.cfg.Role == config.RoleKharej && c.cfg.RemoteAddr != "" {
+			peerEndpoint := net.JoinHostPort(c.cfg.RemoteAddr, strconv.Itoa(listenPort))
+			_ = exec.Command("wg", "set", ifName,
+				"listen-port", strconv.Itoa(listenPort),
+				"private-key", privFile,
+				"peer", peerPub,
+				"endpoint", peerEndpoint,
+				"allowed-ips", allowedIPs,
+				"persistent-keepalive", "25",
+			).Run()
+		} else {
+			_ = exec.Command("wg", "set", ifName,
+				"listen-port", strconv.Itoa(listenPort),
+				"private-key", privFile,
+				"peer", peerPub,
+				"allowed-ips", allowedIPs,
+			).Run()
+		}
+		_ = exec.Command("iptables", "-I", "INPUT", "-p", "udp", "--dport", strconv.Itoa(listenPort), "-j", "ACCEPT").Run()
+
 	case config.MethodGRE, config.Method6to4GRE, config.MethodIP6GRE, config.MethodGRETAP, config.MethodIP6GRETAP, config.MethodEoIP:
-		_ = exec.Command("ip", "tunnel", "add", ifName, "mode", "gre", "remote", c.cfg.RemoteAddr, "ttl", "255").Run()
+		_ = exec.Command("ip", "tunnel", "add", ifName, "mode", "gre", "remote", remote, "ttl", "255").Run()
+		_ = exec.Command("iptables", "-I", "INPUT", "-p", "47", "-j", "ACCEPT").Run()
+
 	case config.MethodIPIP, config.MethodIPIP6, config.MethodIP6IP6, config.MethodGUEIPIP:
-		_ = exec.Command("ip", "tunnel", "add", ifName, "mode", "ipip", "remote", c.cfg.RemoteAddr, "ttl", "255").Run()
+		_ = exec.Command("ip", "tunnel", "add", ifName, "mode", "ipip", "remote", remote, "ttl", "255").Run()
+		_ = exec.Command("iptables", "-I", "INPUT", "-p", "4", "-j", "ACCEPT").Run()
+
 	case config.MethodSIT, config.Method6to4:
-		_ = exec.Command("ip", "tunnel", "add", ifName, "mode", "sit", "remote", c.cfg.RemoteAddr, "ttl", "255").Run()
+		_ = exec.Command("ip", "tunnel", "add", ifName, "mode", "sit", "remote", remote, "ttl", "255").Run()
+		_ = exec.Command("iptables", "-I", "INPUT", "-p", "41", "-j", "ACCEPT").Run()
+
 	case config.MethodVXLAN:
-		_ = exec.Command("ip", "link", "add", ifName, "type", "vxlan", "id", "100", "remote", c.cfg.RemoteAddr, "dstport", "4789").Run()
+		dstPort := c.cfg.Port
+		if dstPort <= 0 {
+			dstPort = 4789
+		}
+		_ = exec.Command("ip", "link", "add", ifName, "type", "vxlan", "id", "100", "remote", remote, "dstport", strconv.Itoa(dstPort)).Run()
+		_ = exec.Command("iptables", "-I", "INPUT", "-p", "udp", "--dport", strconv.Itoa(dstPort), "-j", "ACCEPT").Run()
+
 	default:
-		_ = exec.Command("ip", "tunnel", "add", ifName, "mode", "gre", "remote", c.cfg.RemoteAddr, "ttl", "255").Run()
+		_ = exec.Command("ip", "tunnel", "add", ifName, "mode", "gre", "remote", remote, "ttl", "255").Run()
 	}
 
 	if c.cfg.LocalIP != "" && c.cfg.PeerIP != "" {
 		_ = exec.Command("ip", "addr", "add", c.cfg.LocalIP+"/30", "peer", c.cfg.PeerIP+"/30", "dev", ifName).Run()
-	}
-	mtu := c.cfg.MTU
-	if mtu <= 0 {
-		mtu = 1420
+	} else if c.cfg.LocalIP != "" {
+		_ = exec.Command("ip", "addr", "add", c.cfg.LocalIP+"/30", "dev", ifName).Run()
 	}
 	_ = exec.Command("ip", "link", "set", "dev", ifName, "mtu", strconv.Itoa(mtu), "up").Run()
 }

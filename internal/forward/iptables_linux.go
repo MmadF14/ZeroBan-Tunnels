@@ -137,6 +137,9 @@ func (b *iptablesBackend) Apply(ctx context.Context, cfg Config) error {
 			}
 		}
 
+		// 5. Always ensure MASQUERADE on Iran tunnel interface for clean return routing
+		_ = b.run(ctx, "-t", "nat", "-A", "ZB-POSTROUTING", "-o", iface, "-j", "MASQUERADE")
+
 		_ = ensureIPForwarding()
 		return nil
 	}
@@ -155,30 +158,29 @@ func (b *iptablesBackend) Apply(ctx context.Context, cfg Config) error {
 		return fmt.Errorf("kharej connmark restore: %w", err)
 	}
 
-	// 3. Accept forwarding
+	// 3. Accept forwarding and input on tunnel interface
 	_ = b.run(ctx, "-t", "filter", "-A", "ZB-FORWARD", "-o", iface, "-j", "ACCEPT")
 	_ = b.run(ctx, "-t", "filter", "-A", "ZB-FORWARD", "-i", iface, "-j", "ACCEPT")
+	_ = b.run(ctx, "-t", "filter", "-A", "ZB-INPUT", "-i", iface, "-j", "ACCEPT")
 
 	// 4. Setup policy routing via netlink
 	if err := setupPolicyRouting(cfg); err != nil {
 		return fmt.Errorf("kharej policy routing: %w", err)
 	}
 
-	// 5. Multi-hop relay forwarding or local backend forwarding on Kharej
-	_ = os.WriteFile("/proc/sys/net/ipv4/conf/all/route_localnet", []byte("1\n"), 0644)
-	_ = os.WriteFile(fmt.Sprintf("/proc/sys/net/ipv4/conf/%s/route_localnet", iface), []byte("1\n"), 0644)
-
-	// Automatic local delivery: redirect incoming tunnel traffic for Kharej tunnel IP to localhost
-	// This ensures any port forwarded from Iran automatically reaches the local backend service (Xray/V2ray/Marzban)
-	if cfg.KharejIP.IsValid() {
-		_ = b.run(ctx, "-t", "nat", "-A", "ZB-PREROUTING", "-i", iface, "-d", cfg.KharejIP.String(), "-j", "DNAT", "--to-destination", "127.0.0.1")
-	}
-
+	// 5. Port forwarding rules on Kharej
 	for _, f := range cfg.Forwards {
 		if !f.Enabled {
 			continue
 		}
-		if f.TargetAddr != "" {
+		if f.TargetAddr == "127.0.0.1" {
+			// Explicit localhost redirect
+			_ = os.WriteFile("/proc/sys/net/ipv4/conf/all/route_localnet", []byte("1\n"), 0644)
+			_ = os.WriteFile(fmt.Sprintf("/proc/sys/net/ipv4/conf/%s/route_localnet", iface), []byte("1\n"), 0644)
+			dest := fmt.Sprintf("127.0.0.1:%d", f.DestPort)
+			_ = b.run(ctx, "-t", "nat", "-A", "ZB-PREROUTING", "-p", string(f.Proto), "-i", iface, "--dport", strconv.Itoa(f.DestPort), "-j", "DNAT", "--to-destination", dest)
+		} else if f.TargetAddr != "" {
+			// Multi-hop relay chaining: forward to external target address
 			targetPort := f.DestPort
 			if f.TargetPort > 0 {
 				targetPort = f.TargetPort
@@ -187,10 +189,9 @@ func (b *iptablesBackend) Apply(ctx context.Context, cfg Config) error {
 			_ = b.run(ctx, "-t", "nat", "-A", "ZB-PREROUTING", "-p", string(f.Proto), "-i", iface, "--dport", strconv.Itoa(f.DestPort), "-j", "DNAT", "--to-destination", dest)
 			_ = b.run(ctx, "-t", "nat", "-A", "ZB-POSTROUTING", "-p", string(f.Proto), "-d", f.TargetAddr, "--dport", strconv.Itoa(targetPort), "-j", "MASQUERADE")
 		} else {
-			// Local backend DNAT: forward incoming tunnel traffic on DestPort directly to 127.0.0.1:DestPort
-			// This ensures services bound to localhost (e.g. Xray, V2ray, Marzban) receive traffic seamlessly!
-			dest := fmt.Sprintf("127.0.0.1:%d", f.DestPort)
-			_ = b.run(ctx, "-t", "nat", "-A", "ZB-PREROUTING", "-p", string(f.Proto), "-i", iface, "--dport", strconv.Itoa(f.DestPort), "-j", "DNAT", "--to-destination", dest)
+			// Direct local delivery: local service (Xray/VLESS/Marzban) listens on 0.0.0.0:DestPort
+			// Accept directly on the tunnel IP without mangling packets
+			_ = b.run(ctx, "-t", "filter", "-A", "ZB-INPUT", "-p", string(f.Proto), "-i", iface, "--dport", strconv.Itoa(f.DestPort), "-j", "ACCEPT")
 		}
 	}
 
