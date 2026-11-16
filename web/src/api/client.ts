@@ -332,6 +332,10 @@ class ApiClient {
       body: JSON.stringify(req),
     });
   }
+
+  async getLatestBenchmarkReport(): Promise<BenchmarkReport> {
+    return this.request<BenchmarkReport>('/api/benchmark/latest');
+  }
 }
 
 export const api = new ApiClient();

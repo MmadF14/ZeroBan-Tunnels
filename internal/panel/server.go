@@ -27,9 +27,11 @@ import (
 	"github.com/MmadF14/zeroban-tunnels/internal/config"
 	"github.com/MmadF14/zeroban-tunnels/internal/diag"
 	"github.com/MmadF14/zeroban-tunnels/internal/forward"
+	"github.com/MmadF14/zeroban-tunnels/internal/health"
 	"github.com/MmadF14/zeroban-tunnels/internal/logging"
 	"github.com/MmadF14/zeroban-tunnels/internal/pairing"
 	"github.com/MmadF14/zeroban-tunnels/internal/store"
+	"github.com/MmadF14/zeroban-tunnels/internal/sysutil"
 )
 
 type contextKey string
@@ -58,6 +60,7 @@ type Server struct {
 	fwdMgr       *forward.Manager
 	soakRunner   *diag.SoakRunner
 	alertMgr     *agent.AlertManager
+	prober       *health.SystemProber
 	broadcaster  *logging.Broadcaster
 	sessionMgr   *SessionManager
 	limiter      *LoginRateLimiter
@@ -121,6 +124,7 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		fwdMgr:      cfg.FwdMgr,
 		soakRunner:  soakRunner,
 		alertMgr:    alertMgr,
+		prober:      health.NewSystemProber(),
 		broadcaster: broadcaster,
 		sessionMgr:  NewSessionManager(cfg.SessionTTL),
 		limiter:     NewLoginRateLimiter(DefaultMaxLoginAttempts, DefaultLockoutDuration),
@@ -147,6 +151,7 @@ func (s *Server) setupRoutes() {
 		sub.Post("/api/auth/2fa", s.handleVerify2FA)
 		sub.Post("/api/auth/2fa/resend", s.handleResend2FA)
 		sub.Post("/api/benchmark/probe", s.handleBenchmarkProbe)
+		sub.Post("/api/benchmark/report", s.handleSaveBenchmarkReport)
 
 		// Protected API routes
 		sub.Group(func(pr chi.Router) {
@@ -200,6 +205,8 @@ func (s *Server) setupRoutes() {
 			// Benchmark & Protocol Sync Tester
 			pr.Post("/api/benchmark/token", s.handleCreateBenchmarkToken)
 			pr.Post("/api/benchmark/run", s.handleRunBenchmark)
+			pr.Get("/api/benchmark/latest", s.handleGetLatestBenchmarkReport)
+			pr.Post("/api/benchmark/report", s.handleSaveBenchmarkReport)
 
 			// Real-time Logs
 			pr.Get("/api/logs/stream", s.handleLogStream)
@@ -754,6 +761,16 @@ func (s *Server) handleCreateTunnel(w http.ResponseWriter, r *http.Request) {
 		linkStr, _ = link.Encode()
 	}
 
+	// Immediately activate engine service & apply forwards on host
+	unitName := fmt.Sprintf("zeroban-engine@%s.service", tun.Name)
+	_, _ = sysutil.Run(r.Context(), 5*time.Second, "systemctl", "enable", "--now", unitName)
+	fwdList, _ := s.store.ListForwardsByTunnel(r.Context(), tun.ID)
+	fwdCfg, err := forward.ParseConfig(tun.Name, tun.Role, tun.Subnet, fwdList)
+	if err == nil {
+		fwdCfg.Port = tun.EffectivePort()
+		_ = s.fwdMgr.Apply(r.Context(), fwdCfg)
+	}
+
 	s.logger.Info("tunnel created",
 		slog.String("name", tun.Name),
 		slog.String("role", string(tun.Role)),
@@ -868,6 +885,14 @@ func (s *Server) handleUpdateTunnel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Immediately reconcile systemd service state
+	unitName := fmt.Sprintf("zeroban-engine@%s.service", existing.Name)
+	if existing.Enabled {
+		_, _ = sysutil.Run(ctx, 5*time.Second, "systemctl", "restart", unitName)
+	} else {
+		_, _ = sysutil.Run(ctx, 5*time.Second, "systemctl", "stop", unitName)
+	}
+
 	s.logger.Info("tunnel updated", slog.Int64("id", id), slog.String("name", existing.Name))
 	_ = s.store.AddEvent(ctx, &config.Event{
 		Level:    config.LevelInfo,
@@ -886,6 +911,22 @@ func (s *Server) handleDeleteTunnel(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, http.StatusBadRequest, "invalid tunnel id")
 		return
 	}
+
+	// Stop systemd engine and teardown interface and rules before removing record
+	tun, err := s.store.GetTunnel(r.Context(), id)
+	if err == nil {
+		unitName := fmt.Sprintf("zeroban-engine@%s.service", tun.Name)
+		_, _ = sysutil.Run(r.Context(), 5*time.Second, "systemctl", "stop", unitName)
+		_, _ = sysutil.Run(r.Context(), 5*time.Second, "systemctl", "disable", unitName)
+		_, _ = sysutil.Run(r.Context(), 2*time.Second, "ip", "link", "delete", "zb-"+tun.Name)
+		forwards, _ := s.store.ListForwardsByTunnel(r.Context(), tun.ID)
+		fwdCfg, pErr := forward.ParseConfig(tun.Name, tun.Role, tun.Subnet, forwards)
+		if pErr == nil {
+			fwdCfg.Port = tun.EffectivePort()
+			_ = s.fwdMgr.Teardown(r.Context(), fwdCfg)
+		}
+	}
+
 	if err := s.store.DeleteTunnel(r.Context(), id); err != nil {
 		s.writeError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -965,6 +1006,16 @@ func (s *Server) handlePairTunnel(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, http.StatusBadRequest, fmt.Sprintf("import tunnel: %v", err))
 		return
 	}
+
+	// Immediately activate engine service & apply Kharej forward/policy-routing on host
+	unitName := fmt.Sprintf("zeroban-engine@%s.service", tun.Name)
+	_, _ = sysutil.Run(r.Context(), 5*time.Second, "systemctl", "enable", "--now", unitName)
+	fwdCfg, pErr := forward.ParseConfig(tun.Name, tun.Role, tun.Subnet, nil)
+	if pErr == nil {
+		fwdCfg.Port = tun.EffectivePort()
+		_ = s.fwdMgr.Apply(r.Context(), fwdCfg)
+	}
+
 	s.logger.Info("tunnel paired from link", slog.String("name", tun.Name), slog.String("method", string(tun.Method)))
 	_ = s.store.AddEvent(r.Context(), &config.Event{
 		TunnelID: tun.ID,
@@ -1091,15 +1142,16 @@ func (s *Server) handleDeleteForward(w http.ResponseWriter, r *http.Request) {
 // --- Health & Events ---
 
 type TunnelHealthStatus struct {
-	TunnelID int64       `json:"tunnel_id"`
-	Name     string      `json:"name"`
-	Role     config.Role `json:"role"`
-	Enabled  bool        `json:"enabled"`
-	L0       bool        `json:"l0"`
-	L1       bool        `json:"l1"`
-	L2       bool        `json:"l2"`
-	L3       bool        `json:"l3"`
-	Healthy  bool        `json:"healthy"`
+	TunnelID   int64       `json:"tunnel_id"`
+	Name       string      `json:"name"`
+	Role       config.Role `json:"role"`
+	Enabled    bool        `json:"enabled"`
+	L0         bool        `json:"l0"`
+	L1         bool        `json:"l1"`
+	L2         bool        `json:"l2"`
+	L3         bool        `json:"l3"`
+	Healthy    bool        `json:"healthy"`
+	StatusText string      `json:"status_text,omitempty"`
 }
 
 func (s *Server) handleGetHealth(w http.ResponseWriter, r *http.Request) {
@@ -1115,12 +1167,41 @@ func (s *Server) handleGetHealth(w http.ResponseWriter, r *http.Request) {
 			Name:     t.Name,
 			Role:     t.Role,
 			Enabled:  t.Enabled,
-			L0:       t.Enabled,
-			L1:       t.Enabled,
-			L2:       t.Enabled,
-			L3:       t.Enabled,
-			Healthy:  t.Enabled,
 		}
+
+		if !t.Enabled {
+			st.Healthy = false
+			st.StatusText = "غیرفعال"
+			res = append(res, st)
+			continue
+		}
+
+		// L0: Process & systemd unit active
+		l0Err := s.prober.CheckL0(r.Context(), &t)
+		st.L0 = (l0Err == nil)
+
+		// L2: Data-plane reachability (ping to peer tunnel IP)
+		l2Err := s.prober.CheckL2(r.Context(), &t)
+		st.L2 = (l2Err == nil)
+		st.L1 = st.L0 && st.L2
+
+		// L3: Forward reachability
+		forwards, _ := s.store.ListForwardsByTunnel(r.Context(), t.ID)
+		l3Err := s.prober.CheckL3(r.Context(), &t, forwards)
+		st.L3 = (l3Err == nil)
+
+		// A tunnel is healthy ONLY if the systemd process is active AND the data-plane passes ping to peer IP!
+		st.Healthy = st.L0 && st.L2
+		if st.Healthy {
+			st.StatusText = "عملیاتی (سالم)"
+		} else if !st.L0 {
+			st.StatusText = "سرویس متوقف"
+		} else if !st.L2 {
+			st.StatusText = "در حال اتصال / بدون پاسخ سرور مقابل"
+		} else {
+			st.StatusText = "اشکال در فورواردها"
+		}
+
 		res = append(res, st)
 	}
 	s.writeJSON(w, http.StatusOK, res)
@@ -1757,7 +1838,76 @@ func (s *Server) handleRunBenchmark(w http.ResponseWriter, r *http.Request) {
 		slog.String("best_direction", report.BestDirection),
 	)
 
+	// Save locally as well
+	if repBytes, err := json.Marshal(report); err == nil {
+		_ = s.store.SetSetting(r.Context(), "latest_benchmark_report", string(repBytes))
+	}
+
 	s.writeJSON(w, http.StatusOK, report)
+}
+
+func (s *Server) handleSaveBenchmarkReport(w http.ResponseWriter, r *http.Request) {
+	tok := r.Header.Get("X-Benchmark-Token")
+	if tok == "" {
+		tok = r.URL.Query().Get("token")
+	}
+
+	valid := false
+	s.benchmarkTokensMu.Lock()
+	if exp, ok := s.benchmarkTokens[tok]; ok && time.Now().Before(exp) {
+		valid = true
+	}
+	s.benchmarkTokensMu.Unlock()
+
+	if !valid {
+		if cookie, err := r.Cookie("zb_session"); err == nil {
+			if _, ok := s.sessionMgr.ValidateSession(cookie.Value); ok {
+				valid = true
+			}
+		}
+	}
+
+	if !valid {
+		s.writeError(w, http.StatusUnauthorized, "invalid or expired benchmark token")
+		return
+	}
+
+	body, err := io.ReadAll(io.LimitReader(r.Body, 1024*1024))
+	if err != nil {
+		s.writeError(w, http.StatusBadRequest, "failed to read report")
+		return
+	}
+
+	var rep diag.BenchmarkReport
+	if err := json.Unmarshal(body, &rep); err != nil {
+		s.writeError(w, http.StatusBadRequest, "invalid report json")
+		return
+	}
+
+	_ = s.store.SetSetting(r.Context(), "latest_benchmark_report", string(body))
+	s.logger.Info("saved synchronized benchmark report from peer",
+		slog.String("target", rep.IranAddr),
+		slog.String("best_method", rep.BestMethod),
+		slog.String("best_direction", rep.BestDirection),
+	)
+
+	s.writeJSON(w, http.StatusOK, map[string]string{"status": "saved"})
+}
+
+func (s *Server) handleGetLatestBenchmarkReport(w http.ResponseWriter, r *http.Request) {
+	data, err := s.store.GetSetting(r.Context(), "latest_benchmark_report")
+	if err != nil || data == "" {
+		s.writeError(w, http.StatusNotFound, "no benchmark report available")
+		return
+	}
+
+	var rep diag.BenchmarkReport
+	if err := json.Unmarshal([]byte(data), &rep); err != nil {
+		s.writeError(w, http.StatusInternalServerError, "stored report malformed")
+		return
+	}
+
+	s.writeJSON(w, http.StatusOK, rep)
 }
 
 

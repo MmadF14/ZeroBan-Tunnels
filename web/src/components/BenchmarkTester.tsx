@@ -49,6 +49,18 @@ export const BenchmarkTester: React.FC<BenchmarkTesterProps> = ({ onSelectForTun
         setIranAddrInput(host);
       }
     }
+
+    // Load any synchronized benchmark report from store
+    (async () => {
+      try {
+        const latest = await api.getLatestBenchmarkReport();
+        if (latest && latest.results && latest.results.length > 0) {
+          setBenchmarkReport(latest);
+        }
+      } catch {
+        // No report stored yet
+      }
+    })();
   }, []);
 
   // Kharej state (running benchmark)
@@ -324,16 +336,18 @@ export const BenchmarkTester: React.FC<BenchmarkTesterProps> = ({ onSelectForTun
               </div>
             </div>
           )}
+        </div>
+      )}
 
-          {/* Benchmark Results Display */}
-          {benchmarkReport && (
-            <div className="space-y-5 animate-in fade-in">
-              {/* Report Summary Card */}
-              <div className={`p-4 rounded-xl border flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 ${
-                benchmarkReport.best_method
-                  ? 'bg-gradient-to-r from-emerald-950/40 via-slate-900 to-cyan-950/40 border-emerald-500/30'
-                  : 'bg-rose-950/20 border-rose-500/30'
-              }`}>
+      {/* Benchmark Results Display (Visible on Both Tabs) */}
+      {benchmarkReport && (
+        <div className="bg-[#0f172a] border border-slate-800 p-6 rounded-2xl shadow-xl space-y-5 animate-in fade-in">
+          {/* Report Summary Card */}
+          <div className={`p-4 rounded-xl border flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 ${
+            benchmarkReport.best_method
+              ? 'bg-gradient-to-r from-emerald-950/40 via-slate-900 to-cyan-950/40 border-emerald-500/30'
+              : 'bg-rose-950/20 border-rose-500/30'
+          }`}>
                 <div className="flex items-center gap-3">
                   <div className={`w-10 h-10 rounded-xl border flex items-center justify-center ${
                     benchmarkReport.best_method
@@ -369,6 +383,13 @@ export const BenchmarkTester: React.FC<BenchmarkTesterProps> = ({ onSelectForTun
                   </div>
                 </div>
               </div>
+
+              {roleTab === 'kharej' && (
+                <div className="p-3.5 rounded-xl bg-cyan-500/10 border border-cyan-500/20 text-cyan-300 text-xs flex items-center gap-2.5">
+                  <CheckCircle2 className="w-4 h-4 text-cyan-400 shrink-0" />
+                  <span>نتایج سنجش به صورت خودکار به وب‌پنل سرور ایران ارسال و ذخیره شد. جهت ساخت تانل و تعریف پورت‌های فوروارد (مانند 443) به پنل سرور ایران مراجعه فرمایید.</span>
+                </div>
+              )}
 
               {/* Protocol Comparison Table */}
               <div className="overflow-x-auto rounded-xl border border-slate-800">
@@ -467,8 +488,6 @@ export const BenchmarkTester: React.FC<BenchmarkTesterProps> = ({ onSelectForTun
               </div>
             </div>
           )}
-        </div>
-      )}
     </div>
   );
 };

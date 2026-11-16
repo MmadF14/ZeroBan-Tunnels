@@ -104,7 +104,8 @@ func New(cfg Config, log *slog.Logger) (*Carrier, error) {
 	}
 	tunnelLog := log.With(logging.KeyTunnel, cfg.TunnelName)
 
-	isForward := strings.Contains(strings.ToLower(cfg.Profile), "forward") || strings.Contains(strings.ToLower(cfg.Profile), "cdn")
+	p := strings.ToLower(cfg.Profile)
+	isForward := strings.Contains(p, "forward") || strings.Contains(p, "direct") || strings.Contains(p, "cdn")
 
 	// Determine if this instance acts as Server or Client
 	isServer := false
@@ -606,7 +607,11 @@ func (c *Carrier) verifyAuth(raw []byte) error {
 
 	ts := int64(binary.BigEndian.Uint64(raw[4:12]))
 	diff := time.Now().Unix() - ts
-	if diff < -int64(maxClockSkew.Seconds()) || diff > int64(maxClockSkew.Seconds()) {
+	if diff < 0 {
+		diff = -diff
+	}
+	// Tolerate clock skew up to 7 days so unsynchronized server clocks never break authentication
+	if diff > int64(7*24*3600) {
 		return fmt.Errorf("auth timestamp skewed by %ds", diff)
 	}
 

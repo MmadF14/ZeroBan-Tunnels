@@ -50,7 +50,11 @@ func verifyAuthFrame(secret []byte, raw []byte, now time.Time) (uint32, error) {
 	ts := int64(binary.BigEndian.Uint64(raw[4:12]))
 
 	diff := now.Unix() - ts
-	if diff < -int64(maxClockSkew.Seconds()) || diff > int64(maxClockSkew.Seconds()) {
+	if diff < 0 {
+		diff = -diff
+	}
+	// Tolerate clock skew up to 7 days so unsynchronized server clocks never break authentication
+	if diff > int64(7*24*3600) {
 		return 0, fmt.Errorf("%w: skew is %ds", ErrClockSkew, diff)
 	}
 

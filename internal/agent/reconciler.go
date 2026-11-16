@@ -140,6 +140,7 @@ func (r *Reconciler) reconcileTunnel(ctx context.Context, t config.Tunnel) ([]Fi
 	if err != nil {
 		return nil, fmt.Errorf("parse forward config for tunnel %s: %w", t.Name, err)
 	}
+	fwdCfg.Port = t.EffectivePort()
 
 	if !t.Enabled {
 		// Desired: inactive

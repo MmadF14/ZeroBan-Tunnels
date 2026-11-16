@@ -91,7 +91,8 @@ func New(cfg Config, log *slog.Logger) (*Carrier, error) {
 	}
 	tunnelLog := log.With(logging.KeyTunnel, cfg.TunnelName)
 
-	isForward := strings.Contains(strings.ToLower(cfg.Profile), "forward")
+	p := strings.ToLower(cfg.Profile)
+	isForward := strings.Contains(p, "forward") || strings.Contains(p, "direct")
 	isServer := false
 	if cfg.Role == config.RoleIran {
 		isServer = !isForward // Default reverse: Iran is server.

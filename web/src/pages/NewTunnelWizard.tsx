@@ -42,15 +42,10 @@ export const NewTunnelWizard: React.FC<NewTunnelWizardProps> = ({ preset, onComp
   useEffect(() => {
     if (preset) {
       if (preset.method) {
-        const m = preset.method as Method;
-        setMethod(m);
-        if (m === 'tls-rev' || m === 'rathole') {
-          setTunnelMode('reverse');
-        } else if (m === 'ss-aead') {
-          setTunnelMode('direct');
-        } else if (preset.direction === 'reverse' || preset.direction === 'direct') {
-          setTunnelMode(preset.direction);
-        }
+        setMethod(preset.method as Method);
+      }
+      if (preset.direction === 'reverse' || preset.direction === 'direct') {
+        setTunnelMode(preset.direction);
       }
       if (preset.remoteIP) setRemoteIP(preset.remoteIP);
     }
@@ -58,11 +53,6 @@ export const NewTunnelWizard: React.FC<NewTunnelWizardProps> = ({ preset, onComp
 
   const handleMethodChange = (newMethod: Method) => {
     setMethod(newMethod);
-    if (newMethod === 'tls-rev' || newMethod === 'rathole') {
-      setTunnelMode('reverse');
-    } else if (newMethod === 'ss-aead' || newMethod.startsWith('6to4') || newMethod === 'gre' || newMethod === 'ipip' || newMethod === 'sit' || newMethod === 'vxlan') {
-      setTunnelMode('direct');
-    }
   };
 
   // Advanced fields (optional, auto-populated by backend)
@@ -157,6 +147,7 @@ export const NewTunnelWizard: React.FC<NewTunnelWizardProps> = ({ preset, onComp
       const payload: any = {
         role,
         method,
+        profile: tunnelMode,
         remote_ip: remoteIP.trim(),
         forward_ports: forwardPorts.trim(),
         backup_method: backupMethod || undefined,
@@ -379,34 +370,34 @@ export const NewTunnelWizard: React.FC<NewTunnelWizardProps> = ({ preset, onComp
               onChange={(e) => setRole(e.target.value as Role)}
               className="w-full bg-[#131e36] border border-slate-700/80 rounded-xl px-3.5 py-2.5 text-xs text-slate-200 focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 transition-colors"
             >
-              <option value="iran">سرور ایران — کاربران به این سرور وصل می‌شوند (Iran)</option>
+              <option value="iran">سرور ایران — ترافیک و پورت‌فورواردها روی این سرور تعریف می‌شوند (Iran)</option>
               <option value="kharej">سرور خارج — خروجی به اینترنت آزاد (Kharej)</option>
             </select>
+            {role === 'kharej' && (
+              <p className="text-[10px] text-amber-400 mt-1.5 leading-relaxed bg-amber-500/10 p-2 rounded-lg border border-amber-500/20">
+                ⚠️ توجه: طبق معماری استاندارد تانل، ساخت تانل و پورت‌فورواردها را در <strong>پنل سرور ایران</strong> انجام دهید تا پیوند اتصال تولید شود، سپس در سرور خارج از بخش «پیوند تانل (Pair)» استفاده فرمایید.
+              </p>
+            )}
           </div>
 
           <div>
             <label className="block text-xs font-semibold text-slate-300 mb-1.5 flex items-center justify-between">
               <span>حالت اتصال (Tunnel mode)</span>
-              {(method === 'tls-rev' || method === 'rathole') && (
-                <span className="text-[10px] text-amber-400 font-sans">فقط معکوس (Reverse Only)</span>
-              )}
-              {method === 'ss-aead' && (
-                <span className="text-[10px] text-cyan-400 font-sans">فقط مستقیم (Direct Only)</span>
-              )}
+              <span className="text-[10px] text-emerald-400 font-sans">
+                {tunnelMode === 'reverse' ? 'معکوس (Reverse)' : 'مستقیم (Direct)'}
+              </span>
             </label>
             <select
               value={tunnelMode}
-              disabled={method === 'tls-rev' || method === 'rathole' || method === 'ss-aead'}
               onChange={(e) => setTunnelMode(e.target.value as any)}
-              className="w-full bg-[#131e36] border border-slate-700/80 rounded-xl px-3.5 py-2.5 text-xs text-slate-200 focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 transition-colors disabled:opacity-75 disabled:cursor-not-allowed"
+              className="w-full bg-[#131e36] border border-slate-700/80 rounded-xl px-3.5 py-2.5 text-xs text-slate-200 focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 transition-colors"
             >
-              {method !== 'tls-rev' && method !== 'rathole' && (
-                <option value="direct">مستقیم (DIRECT — ارتباط مستقیم به پورت)</option>
-              )}
-              {method !== 'ss-aead' && (
-                <option value="reverse">معکوس (REVERSE — سرور خارج شماره‌گیری می‌کند)</option>
-              )}
+              <option value="direct">مستقیم (DIRECT — سرور خارج شنود می‌کند، ایران متصل می‌شود)</option>
+              <option value="reverse">معکوس (REVERSE — سرور ایران شنود می‌کند، خارج متصل می‌شود - ضد فیلترینگ اینباند)</option>
             </select>
+            <p className="text-[10px] text-slate-400 mt-1">
+              تمام پروتکل‌ها از هر دو حالت مستقیم و معکوس پشتیبانی می‌کنند.
+            </p>
           </div>
         </div>
 

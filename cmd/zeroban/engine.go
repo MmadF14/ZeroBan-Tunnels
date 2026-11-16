@@ -105,6 +105,7 @@ func runEngine(name string) error {
 			Port:       t.EffectivePort(),
 			Secret:     t.Secret,
 			SNI:        t.SNI,
+			Profile:    t.Profile,
 		}, logger)
 	case config.MethodWSCDN:
 		c, err = wscdn.New(wscdn.Config{

@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"math/big"
 	"net"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -43,6 +44,7 @@ type Config struct {
 	AuthTimeout     time.Duration
 	RateLimitWindow time.Duration
 	ListenAddr      string // Optional override: default "0.0.0.0"
+	Profile         string // "direct"/"forward" (Kharej is server, Iran is client) or empty/"reverse" (Iran is server, Kharej is client)
 	MinRotate       time.Duration
 	MaxRotate       time.Duration
 	DecoyAddr       string // Optional local HTTP/decoy target address to proxy failed auth, e.g. "127.0.0.1:80"
@@ -61,6 +63,7 @@ type Carrier struct {
 	nextStreamID atomic.Uint32
 
 	listener   net.Listener
+	isServer   bool
 	closeChan  chan struct{}
 	closed     atomic.Bool
 	wg         sync.WaitGroup
@@ -109,12 +112,22 @@ func New(cfg Config, log *slog.Logger) (*Carrier, error) {
 	}
 	tunnelLog := log.With(logging.KeyTunnel, cfg.TunnelName)
 
+	p := strings.ToLower(cfg.Profile)
+	isForward := strings.Contains(p, "forward") || strings.Contains(p, "direct")
+	isServer := false
+	if cfg.Role == config.RoleIran {
+		isServer = !isForward // Default reverse: Iran is server. In direct mode: Iran is client.
+	} else {
+		isServer = isForward // Default reverse: Kharej is client. In direct mode: Kharej is server.
+	}
+
 	c := &Carrier{
 		cfg:       cfg,
 		log:       tunnelLog,
 		rl:        logging.NewRateLimited(tunnelLog, cfg.RateLimitWindow),
 		recvQueue: make(chan []byte, defaultRecvQueueSize),
 		closeChan: make(chan struct{}),
+		isServer:  isServer,
 	}
 	c.nextStreamID.Store(uint32(cfg.StreamCount))
 	c.pool = newStreamPool(c.onStreamDead)
@@ -137,8 +150,8 @@ func (c *Carrier) onStreamDead(id uint32) {
 	c.pool.remove(id)
 	c.updateState()
 
-	// On Kharej (client), spawn worker to replace dead stream
-	if c.cfg.Role == config.RoleKharej && !c.closed.Load() {
+	// On client (dialing side), spawn worker to replace dead stream
+	if !c.isServer && !c.closed.Load() {
 		c.wg.Add(1)
 		go func() {
 			defer c.wg.Done()
@@ -176,7 +189,7 @@ func (c *Carrier) Start(ctx context.Context) error {
 	connecting := carrier.StateConnecting
 	c.state.Store(&connecting)
 
-	if c.cfg.Role == config.RoleIran {
+	if c.isServer {
 		return c.startServer()
 	}
 	return c.startClient()
@@ -367,7 +380,7 @@ func (c *Carrier) randomRotateInterval() time.Duration {
 }
 
 func (c *Carrier) scheduleStreamRotation(ctx context.Context, s *Stream) {
-	if c.cfg.Role != config.RoleKharej {
+	if c.isServer {
 		return
 	}
 	interval := c.randomRotateInterval()

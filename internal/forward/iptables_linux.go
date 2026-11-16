@@ -30,6 +30,15 @@ func (b *iptablesBackend) Apply(ctx context.Context, cfg Config) error {
 	// Clean any previous rules for this interface first
 	_ = b.flushTunnelRules(ctx, cfg)
 
+	// Always accept traffic arriving on this tunnel interface (ICMP echo, peer packets)
+	_ = b.run(ctx, "-t", "filter", "-A", "ZB-INPUT", "-i", iface, "-j", "ACCEPT")
+
+	// Always accept incoming traffic on the carrier listen port (TCP & UDP)
+	if cfg.Port > 0 {
+		_ = b.run(ctx, "-t", "filter", "-A", "ZB-INPUT", "-p", "tcp", "--dport", strconv.Itoa(cfg.Port), "-j", "ACCEPT")
+		_ = b.run(ctx, "-t", "filter", "-A", "ZB-INPUT", "-p", "udp", "--dport", strconv.Itoa(cfg.Port), "-j", "ACCEPT")
+	}
+
 	if cfg.Role == config.RoleIran {
 		// 1. Forwarding acceptance
 		if err := b.run(ctx, "-t", "filter", "-A", "ZB-FORWARD", "-o", iface, "-j", "ACCEPT"); err != nil {
@@ -295,6 +304,7 @@ func (b *iptablesBackend) initChains(ctx context.Context) error {
 		chain string
 		base  string
 	}{
+		{"filter", "ZB-INPUT", "INPUT"},
 		{"nat", "ZB-PREROUTING", "PREROUTING"},
 		{"nat", "ZB-POSTROUTING", "POSTROUTING"},
 		{"filter", "ZB-FORWARD", "FORWARD"},
@@ -317,6 +327,7 @@ func (b *iptablesBackend) initChains(ctx context.Context) error {
 
 func (b *iptablesBackend) flushTunnelRules(ctx context.Context, cfg Config) error {
 	// Flush our custom chains
+	_ = b.run(ctx, "-t", "filter", "-F", "ZB-INPUT")
 	_ = b.run(ctx, "-t", "nat", "-F", "ZB-PREROUTING")
 	_ = b.run(ctx, "-t", "nat", "-F", "ZB-POSTROUTING")
 	_ = b.run(ctx, "-t", "filter", "-F", "ZB-FORWARD")

@@ -39,6 +39,7 @@ type PeerConfig struct {
 type Config struct {
 	TunnelName string
 	Role       config.Role
+	Port       int
 	Subnet     string
 	Forwards   []config.Forward
 	Mark       uint32

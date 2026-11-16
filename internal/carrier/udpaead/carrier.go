@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -197,11 +198,20 @@ func (c *Carrier) Start(ctx context.Context) error {
 	}
 	c.currentPort.Store(int32(targetPort))
 
-	var laddr *net.UDPAddr
+	p := strings.ToLower(c.cfg.Profile)
+	isForward := strings.Contains(p, "forward") || strings.Contains(p, "direct")
+	isServer := false
 	if c.cfg.Role == config.RoleIran {
+		isServer = !isForward // Default reverse: Iran is server. In direct mode: Iran is client.
+	} else {
+		isServer = isForward // Default reverse: Kharej is client. In direct mode: Kharej is server.
+	}
+
+	var laddr *net.UDPAddr
+	if isServer {
 		laddr = &net.UDPAddr{IP: net.ParseIP(listenHost), Port: targetPort}
 	} else {
-		// Kharej listens on an ephemeral or configured port
+		// Client listens on an ephemeral port
 		laddr = &net.UDPAddr{IP: net.ParseIP(listenHost), Port: 0}
 	}
 
@@ -212,8 +222,8 @@ func (c *Carrier) Start(ctx context.Context) error {
 	}
 	c.conn = conn
 
-	// If Iran with hopping, also open previous slot port for smooth transition
-	if c.cfg.Role == config.RoleIran && c.cfg.HopInterval > 0 {
+	// If server with hopping, also open previous slot port for smooth transition
+	if isServer && c.cfg.HopInterval > 0 {
 		slot := c.currentSlot.Load()
 		prevPort := DeriveHopPort(c.cfg.Secret, c.cfg.Port, c.cfg.HopRange, slot-1)
 		if prevPort != targetPort {
@@ -226,12 +236,12 @@ func (c *Carrier) Start(ctx context.Context) error {
 		}
 	}
 
-	if c.cfg.Role == config.RoleKharej {
+	if !isServer {
 		raddr, err := net.ResolveUDPAddr("udp", net.JoinHostPort(c.cfg.IranAddr, fmt.Sprintf("%d", targetPort)))
 		if err != nil {
 			_ = conn.Close()
 			c.setState(carrier.StateDown)
-			return fmt.Errorf("udpaead: resolve iran addr %s:%d: %w", c.cfg.IranAddr, targetPort, err)
+			return fmt.Errorf("udpaead: resolve remote addr %s:%d: %w", c.cfg.IranAddr, targetPort, err)
 		}
 		c.remoteAddr = raddr
 	}
@@ -246,9 +256,9 @@ func (c *Carrier) Start(ctx context.Context) error {
 		go c.hopLoop(ctx)
 	}
 
-	// Kharej sends initial keepalive immediately to establish NAT pinhole
-	// and allow Iran to learn Kharej's address in reverse mode.
-	if c.cfg.Role == config.RoleKharej {
+	// Client sends initial keepalive immediately to establish NAT pinhole
+	// and allow Server to learn Client's address.
+	if !isServer {
 		_ = c.sendKeepalive()
 	}
 

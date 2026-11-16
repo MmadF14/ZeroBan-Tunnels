@@ -40,7 +40,7 @@ func TestAuthFrame(t *testing.T) {
 	}
 
 	// Test clock skew
-	oldTime := now.Add(2 * time.Minute)
+	oldTime := now.Add(8 * 24 * time.Hour)
 	if _, err := verifyAuthFrame(testSecret, frame, oldTime); err == nil {
 		t.Error("expected clock skew error, got nil")
 	}
