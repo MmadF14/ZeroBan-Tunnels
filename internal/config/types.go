@@ -14,8 +14,33 @@ const (
 type Method string
 
 const (
+	// Encrypted & Anti-DPI carriers
 	MethodUDPAEAD Method = "udp-aead"
 	MethodTLSRev  Method = "tls-rev"
+	MethodWSCDN   Method = "ws-cdn"
+	MethodSSAEAD  Method = "ss-aead"
+	MethodRathole Method = "rathole"
+
+	// L3 Linux Direct & Kernel tunnels
+	Method6to4      Method = "6to4"
+	Method6to4GRE   Method = "6to4-gre"
+	MethodSIT       Method = "sit"
+	MethodIPIP      Method = "ipip"
+	MethodGRE       Method = "gre"
+	MethodIP6GRE    Method = "ip6gre"
+	MethodIPIP6     Method = "ipip6"
+	MethodIP6IP6    Method = "ip6ip6"
+	MethodWireGuard Method = "wireguard"
+	MethodXFRMIPsec Method = "xfrm-ipsec"
+	MethodFOUGRE    Method = "fou-gre"
+	MethodGUEIPIP   Method = "gue-ipip"
+	MethodECMPLanes Method = "ecmp-lanes"
+
+	// L2 Ethernet tunnels
+	MethodEoIP      Method = "eoip"
+	MethodGRETAP    Method = "gretap"
+	MethodIP6GRETAP Method = "ip6gretap"
+	MethodVXLAN     Method = "vxlan"
 )
 
 // Proto is a forwarded transport protocol.
@@ -46,35 +71,85 @@ const (
 // SecretSize is the tunnel secret length in bytes.
 const SecretSize = 32
 
+// DefaultAgentPort is the default TCP port for mutual control-channel communication across the tunnel.
+const DefaultAgentPort = 5188
+
 // Tunnel is one tunnel's desired configuration.
 type Tunnel struct {
-	ID        int64
-	Name      string
-	Role      Role
-	Method    Method
-	IranAddr  string // host or IP of the iran server
-	Port      int
-	Secret    []byte
-	SNI       string
-	Profile   string
-	Subnet    string // the tunnel /30, e.g. "10.88.1.0/30"
-	MTU       int
-	Enabled   bool
-	CreatedAt time.Time
-	UpdatedAt time.Time
+	ID           int64     `json:"id"`
+	Name         string    `json:"name"`
+	Role         Role      `json:"role"`
+	Method       Method    `json:"method"`
+	IranAddr     string    `json:"iran_addr"` // host or IP of the iran server
+	Port         int       `json:"port"`
+	Secret       []byte    `json:"secret,omitempty"`
+	SNI          string    `json:"sni,omitempty"`
+	Profile      string    `json:"profile,omitempty"`
+	Subnet       string    `json:"subnet"` // the tunnel /30, e.g. "10.88.1.0/30"
+	MTU          int       `json:"mtu"`
+	Enabled      bool      `json:"enabled"`
+	BackupMethod Method    `json:"backup_method,omitempty"`
+	BackupPort   int       `json:"backup_port,omitempty"`
+	SpareAddrs   []string  `json:"spare_addrs,omitempty"`
+	ActiveMode   string    `json:"active_mode,omitempty"` // "primary" or "backup"
+	ActiveAddr   string    `json:"active_addr,omitempty"`
+	CreatedAt    time.Time `json:"created_at,omitempty"`
+	UpdatedAt    time.Time `json:"updated_at,omitempty"`
 }
 
-// Forward maps a public port on iran to a port on the kharej tunnel IP.
+// EffectiveMethod returns the currently active method (primary or backup).
+func (t *Tunnel) EffectiveMethod() Method {
+	if t.ActiveMode == "backup" && t.BackupMethod != "" {
+		return t.BackupMethod
+	}
+	return t.Method
+}
+
+// EffectivePort returns the currently active port (primary or backup).
+func (t *Tunnel) EffectivePort() int {
+	if t.ActiveMode == "backup" && t.BackupPort > 0 {
+		return t.BackupPort
+	}
+	return t.Port
+}
+
+// EffectiveAddr returns the currently active Iran address.
+func (t *Tunnel) EffectiveAddr() string {
+	if t.ActiveAddr != "" {
+		return t.ActiveAddr
+	}
+	return t.IranAddr
+}
+
+// NextSpareAddr cycles through primary and spare addresses for failover.
+func (t *Tunnel) NextSpareAddr() string {
+	if len(t.SpareAddrs) == 0 {
+		return t.IranAddr
+	}
+	all := append([]string{t.IranAddr}, t.SpareAddrs...)
+	curr := t.EffectiveAddr()
+	for i, addr := range all {
+		if addr == curr {
+			return all[(i+1)%len(all)]
+		}
+	}
+	return all[0]
+}
+
+// Forward maps a public port on iran to a port on the kharej tunnel IP,
+// or relays it to a target address/port for multi-hop chaining.
 type Forward struct {
-	ID         int64
-	TunnelID   int64
-	Proto      Proto
-	PublicPort int
-	DestPort   int
-	Mode       ForwardMode
-	Enabled    bool
-	CreatedAt  time.Time
-	UpdatedAt  time.Time
+	ID         int64       `json:"id"`
+	TunnelID   int64       `json:"tunnel_id"`
+	Proto      Proto       `json:"proto"`
+	PublicPort int         `json:"public_port"`
+	DestPort   int         `json:"dest_port"`
+	TargetAddr string      `json:"target_addr,omitempty"` // For multi-hop relay chaining
+	TargetPort int         `json:"target_port,omitempty"` // Optional target port, 0 uses DestPort
+	Mode       ForwardMode `json:"mode"`
+	Enabled    bool        `json:"enabled"`
+	CreatedAt  time.Time   `json:"created_at"`
+	UpdatedAt  time.Time   `json:"updated_at"`
 }
 
 // Event is one entry in the event timeline. TunnelID 0 means not tied to a tunnel.

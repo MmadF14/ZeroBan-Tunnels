@@ -6,13 +6,13 @@ import (
 	"github.com/MmadF14/zeroban-tunnels/internal/config"
 )
 
-const forwardCols = `id, tunnel_id, proto, public_port, dest_port, mode, enabled, created_at, updated_at`
+const forwardCols = `id, tunnel_id, proto, public_port, dest_port, target_addr, target_port, mode, enabled, created_at, updated_at`
 
 func scanForward(r scanner) (config.Forward, error) {
 	var f config.Forward
 	var created, updated int64
-	err := r.Scan(&f.ID, &f.TunnelID, &f.Proto, &f.PublicPort, &f.DestPort, &f.Mode, &f.Enabled,
-		&created, &updated)
+	err := r.Scan(&f.ID, &f.TunnelID, &f.Proto, &f.PublicPort, &f.DestPort, &f.TargetAddr, &f.TargetPort,
+		&f.Mode, &f.Enabled, &created, &updated)
 	f.CreatedAt, f.UpdatedAt = fromUnix(created), fromUnix(updated)
 	return f, err
 }
@@ -24,9 +24,9 @@ func (s *Store) CreateForward(ctx context.Context, f *config.Forward) error {
 	}
 	ts := now()
 	res, err := s.db.ExecContext(ctx,
-		`INSERT INTO forwards (tunnel_id, proto, public_port, dest_port, mode, enabled,
-			created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)`,
-		f.TunnelID, f.Proto, f.PublicPort, f.DestPort, f.Mode, f.Enabled, unix(ts), unix(ts))
+		`INSERT INTO forwards (tunnel_id, proto, public_port, dest_port, target_addr, target_port, mode, enabled,
+			created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)`,
+		f.TunnelID, f.Proto, f.PublicPort, f.DestPort, f.TargetAddr, f.TargetPort, f.Mode, f.Enabled, unix(ts), unix(ts))
 	if err != nil {
 		return mapErr("create forward", err)
 	}
@@ -79,9 +79,9 @@ func (s *Store) UpdateForward(ctx context.Context, f *config.Forward) error {
 	}
 	ts := now()
 	err := s.execOne(ctx, "update forward",
-		`UPDATE forwards SET tunnel_id=?, proto=?, public_port=?, dest_port=?, mode=?, enabled=?,
+		`UPDATE forwards SET tunnel_id=?, proto=?, public_port=?, dest_port=?, target_addr=?, target_port=?, mode=?, enabled=?,
 			updated_at=? WHERE id=?`,
-		f.TunnelID, f.Proto, f.PublicPort, f.DestPort, f.Mode, f.Enabled, unix(ts), f.ID)
+		f.TunnelID, f.Proto, f.PublicPort, f.DestPort, f.TargetAddr, f.TargetPort, f.Mode, f.Enabled, unix(ts), f.ID)
 	if err == nil {
 		f.UpdatedAt = fromUnix(unix(ts))
 	}

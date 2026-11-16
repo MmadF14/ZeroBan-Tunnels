@@ -20,7 +20,18 @@ func invalid(format string, args ...any) error {
 func validPort(p int) bool { return p >= 1 && p <= 65535 }
 
 // ValidMethod reports whether m is a known carrier.
-func ValidMethod(m Method) bool { return m == MethodUDPAEAD || m == MethodTLSRev }
+func ValidMethod(m Method) bool {
+	switch m {
+	case MethodUDPAEAD, MethodTLSRev, MethodWSCDN, MethodSSAEAD, MethodRathole,
+		Method6to4, Method6to4GRE, MethodSIT, MethodIPIP, MethodGRE,
+		MethodIP6GRE, MethodIPIP6, MethodIP6IP6, MethodWireGuard, MethodXFRMIPsec,
+		MethodFOUGRE, MethodGUEIPIP, MethodECMPLanes,
+		MethodEoIP, MethodGRETAP, MethodIP6GRETAP, MethodVXLAN:
+		return true
+	default:
+		return false
+	}
+}
 
 // Validate checks a tunnel before it is stored.
 func (t *Tunnel) Validate() error {
@@ -39,6 +50,10 @@ func (t *Tunnel) Validate() error {
 		return invalid("secret is %d bytes, want %d", len(t.Secret), SecretSize)
 	case t.MTU < 576 || t.MTU > 9000:
 		return invalid("mtu %d out of range 576-9000", t.MTU)
+	case t.BackupMethod != "" && !ValidMethod(t.BackupMethod):
+		return invalid("backup method %q", t.BackupMethod)
+	case t.BackupPort != 0 && !validPort(t.BackupPort):
+		return invalid("backup port %d out of range", t.BackupPort)
 	}
 	return validSubnet(t.Subnet)
 }
@@ -65,6 +80,8 @@ func (f *Forward) Validate() error {
 		return invalid("public port %d out of range", f.PublicPort)
 	case !validPort(f.DestPort):
 		return invalid("dest port %d out of range", f.DestPort)
+	case f.TargetPort != 0 && !validPort(f.TargetPort):
+		return invalid("target port %d out of range", f.TargetPort)
 	case f.Mode != ModePreserveIP && f.Mode != ModeSNAT:
 		return invalid("mode %q", f.Mode)
 	}

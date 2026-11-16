@@ -27,7 +27,7 @@ func TestTunnelValidate(t *testing.T) {
 		{"name leading dash", func(t *Tunnel) { t.Name = "-a" }, false},
 		{"name empty", func(t *Tunnel) { t.Name = "" }, false},
 		{"bad role", func(t *Tunnel) { t.Role = "x" }, false},
-		{"bad method", func(t *Tunnel) { t.Method = "wireguard" }, false},
+		{"bad method", func(t *Tunnel) { t.Method = "unsupported-protocol" }, false},
 		{"no iran addr", func(t *Tunnel) { t.IranAddr = "" }, false},
 		{"port 0", func(t *Tunnel) { t.Port = 0 }, false},
 		{"port 65536", func(t *Tunnel) { t.Port = 65536 }, false},

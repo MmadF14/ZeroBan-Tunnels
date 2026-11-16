@@ -1,0 +1,53 @@
+import React from 'react';
+import { useLanguage } from '../context/LanguageContext';
+import { Shield, Radio, CheckCircle2, AlertTriangle } from 'lucide-react';
+
+interface HeaderProps {
+  title: string;
+  isHealthy?: boolean;
+}
+
+export const Header: React.FC<HeaderProps> = ({ title, isHealthy = true }) => {
+  const { t } = useLanguage();
+
+  return (
+    <header className="h-16 border-b border-dark-border bg-dark-surface/60 backdrop-blur-md px-6 flex items-center justify-between sticky top-0 z-20">
+      <div className="flex items-center gap-3">
+        <h2 className="text-lg font-bold text-slate-100">{title}</h2>
+      </div>
+
+      <div className="flex items-center gap-4">
+        {/* Node status pills */}
+        <div className="hidden sm:flex items-center gap-2 text-xs">
+          <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-dark-card border border-dark-border text-slate-300">
+            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+            <span>{t.iranNode}</span>
+          </div>
+          <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-dark-card border border-dark-border text-slate-300">
+            <span className="w-2 h-2 rounded-full bg-cyan-400 animate-pulse"></span>
+            <span>{t.kharejNode}</span>
+          </div>
+        </div>
+
+        {/* System Health Badge */}
+        <div className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold border ${
+          isHealthy 
+            ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30' 
+            : 'bg-rose-500/10 text-rose-400 border-rose-500/30'
+        }`}>
+          {isHealthy ? (
+            <>
+              <CheckCircle2 className="w-3.5 h-3.5" />
+              <span>{t.operational}</span>
+            </>
+          ) : (
+            <>
+              <AlertTriangle className="w-3.5 h-3.5" />
+              <span>{t.degraded}</span>
+            </>
+          )}
+        </div>
+      </div>
+    </header>
+  );
+};
