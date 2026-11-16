@@ -414,4 +414,14 @@ func ensureSystemDependencies(log *slog.Logger) {
 	}
 	// Ensure IPv4 forwarding is active
 	_ = os.WriteFile("/proc/sys/net/ipv4/ip_forward", []byte("1\n"), 0644)
+
+	// Tune high-throughput cross-border networking (BBR, 16MB socket buffers)
+	_ = exec.Command("modprobe", "tcp_bbr").Run()
+	_ = os.WriteFile("/proc/sys/net/core/default_qdisc", []byte("fq\n"), 0644)
+	_ = os.WriteFile("/proc/sys/net/ipv4/tcp_congestion_control", []byte("bbr\n"), 0644)
+	_ = os.WriteFile("/proc/sys/net/core/rmem_max", []byte("16777216\n"), 0644)
+	_ = os.WriteFile("/proc/sys/net/core/wmem_max", []byte("16777216\n"), 0644)
+	_ = os.WriteFile("/proc/sys/net/ipv4/tcp_rmem", []byte("4096 87380 16777216\n"), 0644)
+	_ = os.WriteFile("/proc/sys/net/ipv4/tcp_wmem", []byte("4096 65536 16777216\n"), 0644)
+	_ = os.WriteFile("/proc/sys/net/core/netdev_max_backlog", []byte("10000\n"), 0644)
 }

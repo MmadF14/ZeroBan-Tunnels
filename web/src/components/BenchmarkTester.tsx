@@ -98,9 +98,8 @@ export const BenchmarkTester: React.FC<BenchmarkTesterProps> = ({ onSelectForTun
   // Run Benchmark (on Server Kharej)
   const handleRunBenchmark = async (e: React.FormEvent) => {
     e.preventDefault();
-    const link = testLinkInput.trim();
-    const host = directHostInput.trim();
-    if (!link && !host) {
+    const inputVal = (testLinkInput || directHostInput).trim();
+    if (!inputVal) {
       setBenchError('لطفاً پیوند سنجش (zb-test://) یا آدرس IP سرور ایران را وارد کنید.');
       return;
     }
@@ -110,18 +109,26 @@ export const BenchmarkTester: React.FC<BenchmarkTesterProps> = ({ onSelectForTun
     setBenchmarkReport(null);
 
     try {
+      let link: string | undefined = undefined;
+      let targetHost: string | undefined = undefined;
       let targetPort: number | undefined = undefined;
-      if (host) {
-        if (host.includes(':')) {
-          const parts = host.split(':');
+
+      if (inputVal.startsWith('zb-test://')) {
+        link = inputVal;
+      } else {
+        if (inputVal.includes(':')) {
+          const parts = inputVal.split(':');
+          targetHost = parts[0];
           targetPort = parseInt(parts[1], 10);
         } else {
+          targetHost = inputVal;
           targetPort = 8443;
         }
       }
+
       const report = await api.runBenchmark({
-        link: link || undefined,
-        target_host: host ? host.split(':')[0] : undefined,
+        link,
+        target_host: targetHost,
         target_port: targetPort,
       });
       setBenchmarkReport(report);

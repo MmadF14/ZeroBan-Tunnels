@@ -163,6 +163,10 @@ func (b *iptablesBackend) Apply(ctx context.Context, cfg Config) error {
 	_ = b.run(ctx, "-t", "filter", "-A", "ZB-FORWARD", "-i", iface, "-j", "ACCEPT")
 	_ = b.run(ctx, "-t", "filter", "-A", "ZB-INPUT", "-i", iface, "-j", "ACCEPT")
 
+	// 3.5. MSS clamping on Kharej to avoid PMTU black holes
+	_ = b.run(ctx, "-t", "mangle", "-A", "ZB-FORWARD", "-o", iface, "-p", "tcp", "--tcp-flags", "SYN,RST", "SYN", "-j", "TCPMSS", "--clamp-mss-to-pmtu")
+	_ = b.run(ctx, "-t", "mangle", "-A", "ZB-FORWARD", "-i", iface, "-p", "tcp", "--tcp-flags", "SYN,RST", "SYN", "-j", "TCPMSS", "--clamp-mss-to-pmtu")
+
 	// 4. Setup policy routing via netlink
 	if err := setupPolicyRouting(cfg); err != nil {
 		return fmt.Errorf("kharej policy routing: %w", err)

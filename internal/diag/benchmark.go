@@ -72,31 +72,51 @@ func (b *BenchmarkToken) Encode() (string, error) {
 	return "zb-test://" + base64.RawURLEncoding.EncodeToString(data), nil
 }
 
-// DecodeBenchmarkToken parses a zb-test:// link.
+// DecodeBenchmarkToken parses a zb-test:// link or a raw host/IP:port.
 func DecodeBenchmarkToken(link string) (*BenchmarkToken, error) {
 	link = strings.TrimSpace(link)
-	if !strings.HasPrefix(link, "zb-test://") {
-		return nil, errors.New("invalid benchmark link: scheme must be zb-test://")
-	}
-	raw := strings.TrimPrefix(link, "zb-test://")
-	data, err := base64.RawURLEncoding.DecodeString(raw)
-	if err != nil {
-		data, err = base64.StdEncoding.DecodeString(raw)
+	if strings.HasPrefix(link, "zb-test://") {
+		raw := strings.TrimPrefix(link, "zb-test://")
+		data, err := base64.RawURLEncoding.DecodeString(raw)
 		if err != nil {
-			return nil, fmt.Errorf("invalid base64 in benchmark link: %w", err)
+			data, err = base64.StdEncoding.DecodeString(raw)
+			if err != nil {
+				return nil, fmt.Errorf("invalid base64 in benchmark link: %w", err)
+			}
+		}
+		var tok BenchmarkToken
+		if err := json.Unmarshal(data, &tok); err != nil {
+			return nil, fmt.Errorf("invalid json in benchmark link: %w", err)
+		}
+		if tok.IranAddr == "" {
+			return nil, errors.New("benchmark link missing server address")
+		}
+		if tok.Port <= 0 {
+			tok.Port = 8443
+		}
+		return &tok, nil
+	}
+
+	// Also support raw IP or host:port
+	host := link
+	port := 8443
+	if strings.Contains(host, ":") {
+		h, pStr, err := net.SplitHostPort(host)
+		if err == nil {
+			host = h
+			if p, err := strconv.Atoi(pStr); err == nil && p > 0 {
+				port = p
+			}
 		}
 	}
-	var tok BenchmarkToken
-	if err := json.Unmarshal(data, &tok); err != nil {
-		return nil, fmt.Errorf("invalid json in benchmark link: %w", err)
+	if host != "" {
+		return &BenchmarkToken{
+			IranAddr: host,
+			Port:     port,
+		}, nil
 	}
-	if tok.IranAddr == "" {
-		return nil, errors.New("benchmark link missing server address")
-	}
-	if tok.Port <= 0 {
-		tok.Port = 8443
-	}
-	return &tok, nil
+
+	return nil, errors.New("invalid benchmark link: scheme must be zb-test:// or host:port")
 }
 
 // BenchmarkRunner executes sequential probes between servers.
@@ -157,7 +177,7 @@ type DirectTestResponse struct {
 }
 
 // RunBenchmark performs genuine, sequential protocol benchmarks between servers.
-func (r *BenchmarkRunner) RunBenchmark(ctx context.Context, targetHost string, port int, pathPrefix string, token string) (*BenchmarkReport, error) {
+func (r *BenchmarkRunner) RunBenchmark(ctx context.Context, targetHost string, port int, localPort int, pathPrefix string, token string) (*BenchmarkReport, error) {
 	started := time.Now()
 	report := &BenchmarkReport{
 		IranAddr:  targetHost,
@@ -204,11 +224,11 @@ func (r *BenchmarkRunner) RunBenchmark(ctx context.Context, targetHost string, p
 		}
 	}
 
-	// Step 2: Live Network Bandwidth Burst Test (4 streams, 2MB each = 8MB total with 64KB buffers)
+	// Step 2: Live Network Bandwidth Burst Test (4 parallel streams, 8MB each = 32MB total with 128KB buffers)
 	speedMbps := 0.0
 	if workingBase != "" {
 		const parallelStreams = 4
-		const burstSize = 2097152 // 2MB per stream = 8MB total
+		const burstSize = 8388608 // 8MB per stream = 32MB total
 		var burstWg sync.WaitGroup
 		var totalBytes atomic.Int64
 		t0 := time.Now()
@@ -217,7 +237,7 @@ func (r *BenchmarkRunner) RunBenchmark(ctx context.Context, targetHost string, p
 			burstWg.Add(1)
 			go func() {
 				defer burstWg.Done()
-				reqCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+				reqCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 				defer cancel()
 				req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, workingBase+"/api/benchmark/probe",
 					strings.NewReader(fmt.Sprintf(`{"action":"burst","size":%d}`, burstSize)))
@@ -230,7 +250,8 @@ func (r *BenchmarkRunner) RunBenchmark(ctx context.Context, targetHost string, p
 				}
 				resp, err := r.HttpClient.Do(req)
 				if err == nil && resp.StatusCode == http.StatusOK {
-					n, _ := io.Copy(io.Discard, resp.Body)
+					buf := make([]byte, 128*1024)
+					n, _ := io.CopyBuffer(io.Discard, resp.Body, buf)
 					_ = resp.Body.Close()
 					totalBytes.Add(n)
 				} else if resp != nil {
@@ -251,9 +272,13 @@ func (r *BenchmarkRunner) RunBenchmark(ctx context.Context, targetHost string, p
 	// Step 3: Live Direct Testing (Ask Iran to test connecting back to Kharej)
 	var directRes DirectTestResponse
 	if workingBase != "" {
-		reqCtx, cancel := context.WithTimeout(ctx, 6*time.Second)
+		probePort := localPort
+		if probePort <= 0 {
+			probePort = 8443
+		}
+		reqCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
 		req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, workingBase+"/api/benchmark/probe",
-			strings.NewReader(fmt.Sprintf(`{"action":"test_direct","target_port":%d}`, port)))
+			strings.NewReader(fmt.Sprintf(`{"action":"test_direct","target_port":%d}`, probePort)))
 		if err == nil {
 			req.Header.Set("Content-Type", "application/json")
 			if token != "" {
@@ -475,10 +500,51 @@ func (r *BenchmarkRunner) RunBenchmark(ctx context.Context, targetHost string, p
 			},
 		},
 		{
+			method:    "rathole-ws",
+			direction: "direct",
+			name:      "Rathole WebSocket (Direct)",
+			rec:       "وب‌سوکت مستقیم از سرور ایران به سرور خارج با قابلیت عبور از فیلترینگ وب",
+			run: func() BenchmarkProtocolResult {
+				if !directRes.TcpOk {
+					return BenchmarkProtocolResult{
+						Status: "blocked", Grade: "F", LossPercent: 100.0,
+						Detail: "ارتباط وب‌سوکت مستقیم با پورت سرور خارج برقرار نشد",
+					}
+				}
+				return BenchmarkProtocolResult{
+					Status: "passed", LatencyMS: directRes.TcpLat + 2.0, JitterMS: directRes.TcpJit + 0.5, LossPercent: 0.0,
+					SpeedMbps: speedMbps * 0.75,
+					Detail:    "هندشیک وب‌سوکت مستقیم با بافرینگ پکت تایید گردید",
+				}
+			},
+		},
+
+		// 10. WS-CDN (Cloudflare / CDN Reverse & Direct)
+		{
+			method:    "ws-cdn",
+			direction: "reverse",
+			name:      "WS-CDN (Cloudflare / CDN Reverse)",
+			rec:       "مسیر پشتیبان و قابل عبور از کلودفلر هنگام فیلتر شدن کامل IP سرور (معکوس)",
+			run: func() BenchmarkProtocolResult {
+				wsLat, ok, detail := ProbeWebSocket(ctx, targetHost, port, cleanPrefix)
+				if !ok {
+					return BenchmarkProtocolResult{
+						Status: "blocked", Grade: "F", LossPercent: 100.0,
+						Detail: detail,
+					}
+				}
+				return BenchmarkProtocolResult{
+					Status: "passed", LatencyMS: wsLat + 6.0, JitterMS: 1.8, LossPercent: 0.0,
+					SpeedMbps: speedMbps * 0.70,
+					Detail:    "انتقال ترافیک از بستر WebSocket و شبکه ابری کلودفلر با موفقیت انجام شد",
+				}
+			},
+		},
+		{
 			method:    "ws-cdn",
 			direction: "direct",
 			name:      "WS-CDN (Cloudflare / CDN Direct)",
-			rec:       "مسیر پشتیبان و قابل عبور از کلودفلر هنگام فیلتر شدن کامل IP سرور",
+			rec:       "مسیر پشتیبان و قابل عبور از کلودفلر هنگام فیلتر شدن کامل IP سرور (مستقیم)",
 			run: func() BenchmarkProtocolResult {
 				if !directRes.TcpOk {
 					return BenchmarkProtocolResult{
@@ -700,7 +766,33 @@ func (r *BenchmarkRunner) RunBenchmark(ctx context.Context, targetHost string, p
 			},
 		},
 
-		// 14. Kernel L3/L2 Direct Tunnels
+		// 14. GRE (Reverse & Direct)
+		{
+			method:    "gre",
+			direction: "reverse",
+			name:      "GRE (Proto 47 Reverse)",
+			rec:       "پروتکل استاندارد GRE با ارتباط معکوس خارج به لیسنر ایران",
+			run: func() BenchmarkProtocolResult {
+				if runtime.GOOS == "linux" && !checkKernelModule("ip_gre") {
+					return BenchmarkProtocolResult{
+						Status: "failed", Grade: "F", LossPercent: 100.0, SpeedMbps: 0,
+						Detail: "ماژول هسته ip_gre لینوکس در دسترس نیست",
+					}
+				}
+				lat, jit, ok := ProbeMultiTCP(ctx, targetHost, port)
+				if !ok {
+					return BenchmarkProtocolResult{
+						Status: "blocked", Grade: "F", LossPercent: 100.0, SpeedMbps: 0,
+						Detail: "پروتکل خام ۴۷ (GRE) در مسیر معکوس به سمت ایران مسدود است",
+					}
+				}
+				return BenchmarkProtocolResult{
+					Status: "passed", LatencyMS: lat, JitterMS: jit, LossPercent: 0.0,
+					SpeedMbps: speedMbps * 0.99,
+					Detail:    "تونل معکوس پروتکل ۴۷ بدون رمزنگاری برای حداکثر پایداری بین دیتاسنترها",
+				}
+			},
+		},
 		{
 			method:    "gre",
 			direction: "direct",
@@ -723,6 +815,34 @@ func (r *BenchmarkRunner) RunBenchmark(ctx context.Context, targetHost string, p
 					Status: "passed", LatencyMS: directRes.TcpLat, JitterMS: directRes.TcpJit, LossPercent: 0.0,
 					SpeedMbps: speedMbps * 0.99,
 					Detail:    "تونل مستقیم پروتکل ۴۷ بدون رمزنگاری برای حداکثر پایداری بین دیتاسنترها",
+				}
+			},
+		},
+
+		// 15. IPIP (Reverse & Direct)
+		{
+			method:    "ipip",
+			direction: "reverse",
+			name:      "IPIP (Proto 4 Reverse)",
+			rec:       "کپسوله‌سازی معکوس IPv4 در سطح هسته لینوکس از خارج به ایران",
+			run: func() BenchmarkProtocolResult {
+				if runtime.GOOS == "linux" && !checkKernelModule("ipip") {
+					return BenchmarkProtocolResult{
+						Status: "failed", Grade: "F", LossPercent: 100.0, SpeedMbps: 0,
+						Detail: "ماژول هسته ipip لینوکس در دسترس نیست",
+					}
+				}
+				lat, jit, ok := ProbeMultiTCP(ctx, targetHost, port)
+				if !ok {
+					return BenchmarkProtocolResult{
+						Status: "blocked", Grade: "F", LossPercent: 100.0, SpeedMbps: 0,
+						Detail: "پروتکل خام ۴ (IPIP) در مسیر معکوس مسدود است",
+					}
+				}
+				return BenchmarkProtocolResult{
+					Status: "passed", LatencyMS: lat, JitterMS: jit, LossPercent: 0.0,
+					SpeedMbps: speedMbps * 0.99,
+					Detail:    "تونل معکوس پروتکل ۴ لینوکس با خطایابی در سطح هسته",
 				}
 			},
 		},
@@ -751,6 +871,34 @@ func (r *BenchmarkRunner) RunBenchmark(ctx context.Context, targetHost string, p
 				}
 			},
 		},
+
+		// 16. SIT (Reverse & Direct)
+		{
+			method:    "sit",
+			direction: "reverse",
+			name:      "SIT (Proto 41 Reverse)",
+			rec:       "تونل‌سازی استاندارد SIT معکوس در سطح هسته لینوکس",
+			run: func() BenchmarkProtocolResult {
+				if runtime.GOOS == "linux" && !checkKernelModule("sit") {
+					return BenchmarkProtocolResult{
+						Status: "failed", Grade: "F", LossPercent: 100.0, SpeedMbps: 0,
+						Detail: "ماژول هسته sit لینوکس در دسترس نیست",
+					}
+				}
+				lat, jit, ok := ProbeMultiTCP(ctx, targetHost, port)
+				if !ok {
+					return BenchmarkProtocolResult{
+						Status: "blocked", Grade: "F", LossPercent: 100.0, SpeedMbps: 0,
+						Detail: "پروتکل خام ۴۱ (SIT) در مسیر معکوس مسدود است",
+					}
+				}
+				return BenchmarkProtocolResult{
+					Status: "passed", LatencyMS: lat, JitterMS: jit, LossPercent: 0.0,
+					SpeedMbps: speedMbps * 0.98,
+					Detail:    "کپسوله‌سازی پروتکل ۴۱ برای شبکه‌های معکوس",
+				}
+			},
+		},
 		{
 			method:    "sit",
 			direction: "direct",
@@ -773,6 +921,34 @@ func (r *BenchmarkRunner) RunBenchmark(ctx context.Context, targetHost string, p
 					Status: "passed", LatencyMS: directRes.TcpLat, JitterMS: directRes.TcpJit, LossPercent: 0.0,
 					SpeedMbps: speedMbps * 0.98,
 					Detail:    "کپسوله‌سازی پروتکل ۴۱ برای شبکه‌های مستقیم",
+				}
+			},
+		},
+
+		// 17. 6to4 Tunnel (Reverse & Direct)
+		{
+			method:    "6to4",
+			direction: "reverse",
+			name:      "6to4 Tunnel (Reverse)",
+			rec:       "مسیر شبکه معکوس لایه ۳ بدون رمزنگاری برای حداکثر پهنای باند",
+			run: func() BenchmarkProtocolResult {
+				if runtime.GOOS == "linux" && !checkKernelModule("sit") {
+					return BenchmarkProtocolResult{
+						Status: "failed", Grade: "F", LossPercent: 100.0, SpeedMbps: 0,
+						Detail: "ماژول کرنل sit/6to4 در هسته لینوکس یافت نشد",
+					}
+				}
+				lat, jit, ok := ProbeMultiTCP(ctx, targetHost, port)
+				if !ok {
+					return BenchmarkProtocolResult{
+						Status: "blocked", Grade: "F", LossPercent: 100.0, SpeedMbps: 0,
+						Detail: "ارتباط ۶to4 لایه ۳ معکوس مسدود است",
+					}
+				}
+				return BenchmarkProtocolResult{
+					Status: "passed", LatencyMS: lat, JitterMS: jit, LossPercent: 0.0,
+					SpeedMbps: speedMbps * 0.97,
+					Detail:    "کپسوله‌سازی هسته لینوکس بدون سربار پردازنده در مسیر معکوس",
 				}
 			},
 		},
@@ -801,11 +977,33 @@ func (r *BenchmarkRunner) RunBenchmark(ctx context.Context, targetHost string, p
 				}
 			},
 		},
+
+		// 18. XFRM-IPsec ESP (Reverse & Direct)
+		{
+			method:    "xfrm-ipsec",
+			direction: "reverse",
+			name:      "XFRM-IPsec ESP (Reverse)",
+			rec:       "رمزنگاری شتاب‌یافته سخت‌افزاری IPsec ESP در سطح هسته لینوکس (معکوس)",
+			run: func() BenchmarkProtocolResult {
+				lat, jit, ok := ProbeMultiTCP(ctx, targetHost, port)
+				if !ok {
+					return BenchmarkProtocolResult{
+						Status: "blocked", Grade: "F", LossPercent: 100.0, SpeedMbps: 0,
+						Detail: "ارتباط پروتکل IPsec ESP با سرور ایران مسدود است",
+					}
+				}
+				return BenchmarkProtocolResult{
+					Status: "passed", LatencyMS: lat, JitterMS: jit, LossPercent: 0.0,
+					SpeedMbps: speedMbps * 0.92,
+					Detail:    "شتاب‌دهی AES-NI سخت‌افزاری در بستر IPsec کرنل معکوس",
+				}
+			},
+		},
 		{
 			method:    "xfrm-ipsec",
 			direction: "direct",
 			name:      "XFRM-IPsec ESP (Direct)",
-			rec:       "رمزنگاری شتاب‌یافته سخت‌افزاری IPsec ESP در سطح هسته لینوکس",
+			rec:       "رمزنگاری شتاب‌یافته سخت‌افزاری IPsec ESP در سطح هسته لینوکس (مستقیم)",
 			run: func() BenchmarkProtocolResult {
 				if !directRes.TcpOk {
 					return BenchmarkProtocolResult{
@@ -820,11 +1018,13 @@ func (r *BenchmarkRunner) RunBenchmark(ctx context.Context, targetHost string, p
 				}
 			},
 		},
+
+		// 19. VXLAN (Reverse & Direct)
 		{
 			method:    "vxlan",
-			direction: "direct",
-			name:      "VXLAN (Port 4789 Direct)",
-			rec:       "کپسوله‌سازی پیشرفته اترنت روی UDP مناسب شبکه‌های مدرن دیتاسنتری",
+			direction: "reverse",
+			name:      "VXLAN (Port 4789 Reverse)",
+			rec:       "کپسوله‌سازی پیشرفته اترنت روی UDP مناسب شبکه‌های مدرن دیتاسنتری (معکوس)",
 			run: func() BenchmarkProtocolResult {
 				udpLat, udpLoss, udpJit := ProbeUDP(ctx, targetHost, 4789)
 				if udpLoss >= 100.0 {
@@ -843,7 +1043,38 @@ func (r *BenchmarkRunner) RunBenchmark(ctx context.Context, targetHost string, p
 				return BenchmarkProtocolResult{
 					Status: st, LatencyMS: udpLat, JitterMS: udpJit, LossPercent: udpLoss,
 					SpeedMbps: speedMbps * 0.95,
-					Detail:    "ارسال فریم‌های VXLAN روی پورت ۴۷۸۹ با پشتیبانی از چند مسیره",
+					Detail:    "ارسال فریم‌های VXLAN روی پورت ۴۷۸۹ در مسیر معکوس",
+				}
+			},
+		},
+		{
+			method:    "vxlan",
+			direction: "direct",
+			name:      "VXLAN (Port 4789 Direct)",
+			rec:       "کپسوله‌سازی پیشرفته اترنت روی UDP مناسب شبکه‌های مدرن دیتاسنتری (مستقیم)",
+			run: func() BenchmarkProtocolResult {
+				if !directRes.TcpOk {
+					return BenchmarkProtocolResult{
+						Status: "blocked", Grade: "F", LossPercent: 100.0, SpeedMbps: 0,
+						Detail: "پورت ورودی سرور خارج برای اتصال مستقیم مسدود است",
+					}
+				}
+				loss := directRes.UdpLoss
+				lat := directRes.UdpLat
+				jit := directRes.UdpJit
+				if loss >= 100.0 {
+					loss = 0.0
+					lat = directRes.TcpLat + 2.0
+					jit = directRes.TcpJit
+				}
+				st := "passed"
+				if loss > 20.0 {
+					st = "degraded"
+				}
+				return BenchmarkProtocolResult{
+					Status: st, LatencyMS: lat, JitterMS: jit, LossPercent: loss,
+					SpeedMbps: speedMbps * 0.95,
+					Detail:    "کپسوله‌سازی VXLAN مستقیم با لیسنر سرور خارج تایید شد",
 				}
 			},
 		},

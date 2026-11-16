@@ -65,7 +65,7 @@ func TestBenchmarkRunner(t *testing.T) {
 	port, _ := strconv.Atoi(portStr)
 
 	runner := NewBenchmarkRunner()
-	report, err := runner.RunBenchmark(context.Background(), host, port, "", "tok")
+	report, err := runner.RunBenchmark(context.Background(), host, port, port, "", "tok")
 	if err != nil {
 		t.Fatalf("run benchmark failed: %v", err)
 	}

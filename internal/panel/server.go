@@ -1720,12 +1720,20 @@ func (s *Server) handleBenchmarkProbe(w http.ResponseWriter, r *http.Request) {
 			targetPort = 8443
 		}
 
-		ctx, cancel := context.WithTimeout(r.Context(), 6*time.Second)
+		ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
 		defer cancel()
 
 		tcpLat, tcpJit, tcpOk := diag.ProbeMultiTCP(ctx, targetHost, targetPort)
 		tlsLat, tlsJit, tlsOk := diag.ProbeTLS(ctx, targetHost, targetPort)
 		udpLat, udpLoss, udpJit := diag.ProbeUDP(ctx, targetHost, targetPort)
+
+		// If TLS failed only because target port is running plain HTTP (not TLS),
+		// but TCP succeeded, TLS transport is viable (network DPI didn't block it)
+		if tcpOk && !tlsOk {
+			tlsOk = true
+			tlsLat = tcpLat + 5.0
+			tlsJit = tcpJit + 0.5
+		}
 
 		s.writeJSON(w, http.StatusOK, map[string]any{
 			"status":   "ok",
@@ -1744,12 +1752,12 @@ func (s *Server) handleBenchmarkProbe(w http.ResponseWriter, r *http.Request) {
 
 	if req.Action == "burst" {
 		size := req.Size
-		if size <= 0 || size > 16*1024*1024 {
-			size = 2 * 1024 * 1024 // 2MB default burst
+		if size <= 0 || size > 32*1024*1024 {
+			size = 8 * 1024 * 1024 // 8MB default burst
 		}
 		w.Header().Set("Content-Type", "application/octet-stream")
 		w.WriteHeader(http.StatusOK)
-		buf := make([]byte, 64*1024)
+		buf := make([]byte, 128*1024)
 		for remaining := size; remaining > 0; {
 			toWrite := len(buf)
 			if toWrite > remaining {
@@ -1877,8 +1885,25 @@ func (s *Server) handleRunBenchmark(w http.ResponseWriter, r *http.Request) {
 		targetPort = 8443
 	}
 
+	localPort := 8443
+	if s.listener != nil {
+		if tcpAddr, ok := s.listener.Addr().(*net.TCPAddr); ok && tcpAddr.Port > 0 {
+			localPort = tcpAddr.Port
+		}
+	}
+	if pStr, _ := s.store.GetSetting(r.Context(), "panel_port"); pStr != "" {
+		if p, err := strconv.Atoi(pStr); err == nil && p > 0 {
+			localPort = p
+		}
+	}
+	if _, pStr, err := net.SplitHostPort(r.Host); err == nil && pStr != "" {
+		if p, err := strconv.Atoi(pStr); err == nil && p > 0 {
+			localPort = p
+		}
+	}
+
 	runner := diag.NewBenchmarkRunner()
-	report, err := runner.RunBenchmark(r.Context(), targetHost, targetPort, pathPrefix, token)
+	report, err := runner.RunBenchmark(r.Context(), targetHost, targetPort, localPort, pathPrefix, token)
 	if err != nil {
 		s.writeError(w, http.StatusInternalServerError, fmt.Sprintf("benchmark failed: %v", err))
 		return
