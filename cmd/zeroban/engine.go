@@ -147,7 +147,7 @@ func runEngine(name string) error {
 
 	var c carrier.Carrier
 	switch t.EffectiveMethod() {
-	case config.MethodUDPAEAD, config.MethodRUDPFEC, config.MethodKCPFEC:
+	case config.MethodUDPAEAD, config.MethodRUDPFEC, config.MethodKCPFEC, config.MethodGOSTQUIC:
 		c, err = udpaead.New(udpaead.Config{
 			TunnelName: t.Name,
 			Role:       t.Role,
@@ -157,7 +157,7 @@ func runEngine(name string) error {
 			Secret:     t.Secret,
 			MTU:        t.MTU,
 		}, logger)
-	case config.MethodTLSRev:
+	case config.MethodTLSRev, config.MethodGOSTGRPC:
 		c, err = tlsrev.New(tlsrev.Config{
 			TunnelName: t.Name,
 			Role:       t.Role,
