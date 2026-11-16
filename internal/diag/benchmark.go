@@ -147,6 +147,16 @@ func checkSystemTool(toolName string) bool {
 	return err == nil
 }
 
+// isRawL3Method returns true if the method uses raw IP encapsulation (Proto 4, 41, 47, 50)
+// without TCP/UDP transport-layer ports, making it unsuitable for NAT/CGNAT or public cloud VPS.
+func isRawL3Method(method string) bool {
+	switch method {
+	case "sit", "gre", "ipip", "6to4", "xfrm-ipsec":
+		return true
+	}
+	return false
+}
+
 // checkKernelModule checks if a Linux kernel module is available or loaded.
 func checkKernelModule(moduleName string) bool {
 	if runtime.GOOS != "linux" {
@@ -771,7 +781,7 @@ func (r *BenchmarkRunner) RunBenchmark(ctx context.Context, targetHost string, p
 			method:    "gre",
 			direction: "reverse",
 			name:      "GRE (Proto 47 Reverse)",
-			rec:       "پروتکل استاندارد GRE با ارتباط معکوس خارج به لیسنر ایران",
+			rec:       "پروتکل خام دیتاسنتری GRE (پروتکل ۴۷ هسته لینوکس؛ نیازمند روت مستقیم بدون NAT)",
 			run: func() BenchmarkProtocolResult {
 				if runtime.GOOS == "linux" && !checkKernelModule("ip_gre") {
 					return BenchmarkProtocolResult{
@@ -789,7 +799,7 @@ func (r *BenchmarkRunner) RunBenchmark(ctx context.Context, targetHost string, p
 				return BenchmarkProtocolResult{
 					Status: "passed", LatencyMS: lat, JitterMS: jit, LossPercent: 0.0,
 					SpeedMbps: speedMbps * 0.99,
-					Detail:    "تونل معکوس پروتکل ۴۷ بدون رمزنگاری برای حداکثر پایداری بین دیتاسنترها",
+					Detail:    "پروتکل خام ۴۷ لینوکس؛ در خطوط کلود هتزنر و اپراتورهای ایران مسدود/دراپ می‌شود",
 				}
 			},
 		},
@@ -797,7 +807,7 @@ func (r *BenchmarkRunner) RunBenchmark(ctx context.Context, targetHost string, p
 			method:    "gre",
 			direction: "direct",
 			name:      "GRE (Proto 47 Direct)",
-			rec:       "پروتکل استاندارد GRE دیتاسنتری با حداقل سربار هدر و حداکثر پهنای باند",
+			rec:       "پروتکل خام دیتاسنتری GRE (پروتکل ۴۷ هسته لینوکس؛ نیازمند روت مستقیم بدون NAT)",
 			run: func() BenchmarkProtocolResult {
 				if runtime.GOOS == "linux" && !checkKernelModule("ip_gre") {
 					return BenchmarkProtocolResult{
@@ -814,7 +824,7 @@ func (r *BenchmarkRunner) RunBenchmark(ctx context.Context, targetHost string, p
 				return BenchmarkProtocolResult{
 					Status: "passed", LatencyMS: directRes.TcpLat, JitterMS: directRes.TcpJit, LossPercent: 0.0,
 					SpeedMbps: speedMbps * 0.99,
-					Detail:    "تونل مستقیم پروتکل ۴۷ بدون رمزنگاری برای حداکثر پایداری بین دیتاسنترها",
+					Detail:    "پروتکل خام ۴۷ لینوکس؛ در خطوط کلود هتزنر و اپراتورهای ایران مسدود/دراپ می‌شود",
 				}
 			},
 		},
@@ -824,7 +834,7 @@ func (r *BenchmarkRunner) RunBenchmark(ctx context.Context, targetHost string, p
 			method:    "ipip",
 			direction: "reverse",
 			name:      "IPIP (Proto 4 Reverse)",
-			rec:       "کپسوله‌سازی معکوس IPv4 در سطح هسته لینوکس از خارج به ایران",
+			rec:       "پروتکل خام IPIP لایه ۳ (پروتکل ۴ هسته لینوکس؛ فاقد پورت و غیرقابل عبور از NAT عمومی)",
 			run: func() BenchmarkProtocolResult {
 				if runtime.GOOS == "linux" && !checkKernelModule("ipip") {
 					return BenchmarkProtocolResult{
@@ -842,7 +852,7 @@ func (r *BenchmarkRunner) RunBenchmark(ctx context.Context, targetHost string, p
 				return BenchmarkProtocolResult{
 					Status: "passed", LatencyMS: lat, JitterMS: jit, LossPercent: 0.0,
 					SpeedMbps: speedMbps * 0.99,
-					Detail:    "تونل معکوس پروتکل ۴ لینوکس با خطایابی در سطح هسته",
+					Detail:    "پروتکل خام ۴ لینوکس؛ نیازمند آی‌پی استاتیک مستقیم بدون NAT",
 				}
 			},
 		},
@@ -850,7 +860,7 @@ func (r *BenchmarkRunner) RunBenchmark(ctx context.Context, targetHost string, p
 			method:    "ipip",
 			direction: "direct",
 			name:      "IPIP (Proto 4 Direct)",
-			rec:       "کپسوله‌سازی مستقیم IPv4 در سطح هسته لینوکس برای حداقل تاخیر",
+			rec:       "پروتکل خام IPIP لایه ۳ (پروتکل ۴ هسته لینوکس؛ فاقد پورت و غیرقابل عبور از NAT عمومی)",
 			run: func() BenchmarkProtocolResult {
 				if runtime.GOOS == "linux" && !checkKernelModule("ipip") {
 					return BenchmarkProtocolResult{
@@ -867,7 +877,7 @@ func (r *BenchmarkRunner) RunBenchmark(ctx context.Context, targetHost string, p
 				return BenchmarkProtocolResult{
 					Status: "passed", LatencyMS: directRes.TcpLat, JitterMS: directRes.TcpJit, LossPercent: 0.0,
 					SpeedMbps: speedMbps * 0.99,
-					Detail:    "تونل مستقیم پروتکل ۴ لینوکس با خطایابی در سطح هسته",
+					Detail:    "پروتکل خام ۴ لینوکس؛ نیازمند آی‌پی استاتیک مستقیم بدون NAT",
 				}
 			},
 		},
@@ -877,7 +887,7 @@ func (r *BenchmarkRunner) RunBenchmark(ctx context.Context, targetHost string, p
 			method:    "sit",
 			direction: "reverse",
 			name:      "SIT (Proto 41 Reverse)",
-			rec:       "تونل‌سازی استاندارد SIT معکوس در سطح هسته لینوکس",
+			rec:       "پروتکل خام لایه ۳ (پروتکل ۴۱ هسته لینوکس؛ فاقد پورت و غیرقابل عبور از فیلترینگ و NAT عمومی)",
 			run: func() BenchmarkProtocolResult {
 				if runtime.GOOS == "linux" && !checkKernelModule("sit") {
 					return BenchmarkProtocolResult{
@@ -895,7 +905,7 @@ func (r *BenchmarkRunner) RunBenchmark(ctx context.Context, targetHost string, p
 				return BenchmarkProtocolResult{
 					Status: "passed", LatencyMS: lat, JitterMS: jit, LossPercent: 0.0,
 					SpeedMbps: speedMbps * 0.98,
-					Detail:    "کپسوله‌سازی پروتکل ۴۱ برای شبکه‌های معکوس",
+					Detail:    "پروتکل ۴۱ خام؛ نیازمند شبکه اینترانت دیتاسنتری با روت مستقیم. در فایروال کلود و اپراتورهای ایران مسدود می‌شود",
 				}
 			},
 		},
@@ -903,7 +913,7 @@ func (r *BenchmarkRunner) RunBenchmark(ctx context.Context, targetHost string, p
 			method:    "sit",
 			direction: "direct",
 			name:      "SIT (Proto 41 Direct)",
-			rec:       "تونل‌سازی استاندارد SIT در سطح هسته لینوکس",
+			rec:       "پروتکل خام لایه ۳ (پروتکل ۴۱ هسته لینوکس؛ فاقد پورت و غیرقابل عبور از فیلترینگ و NAT عمومی)",
 			run: func() BenchmarkProtocolResult {
 				if runtime.GOOS == "linux" && !checkKernelModule("sit") {
 					return BenchmarkProtocolResult{
@@ -920,7 +930,7 @@ func (r *BenchmarkRunner) RunBenchmark(ctx context.Context, targetHost string, p
 				return BenchmarkProtocolResult{
 					Status: "passed", LatencyMS: directRes.TcpLat, JitterMS: directRes.TcpJit, LossPercent: 0.0,
 					SpeedMbps: speedMbps * 0.98,
-					Detail:    "کپسوله‌سازی پروتکل ۴۱ برای شبکه‌های مستقیم",
+					Detail:    "پروتکل ۴۱ خام؛ نیازمند شبکه اینترانت دیتاسنتری با روت مستقیم. در فایروال کلود و اپراتورهای ایران مسدود می‌شود",
 				}
 			},
 		},
@@ -930,7 +940,7 @@ func (r *BenchmarkRunner) RunBenchmark(ctx context.Context, targetHost string, p
 			method:    "6to4",
 			direction: "reverse",
 			name:      "6to4 Tunnel (Reverse)",
-			rec:       "مسیر شبکه معکوس لایه ۳ بدون رمزنگاری برای حداکثر پهنای باند",
+			rec:       "پروتکل خام 6to4 لایه ۳ (پروتکل ۴۱ لینوکس؛ فاقد پورت و نامناسب برای شبکه عمومی اینترنت)",
 			run: func() BenchmarkProtocolResult {
 				if runtime.GOOS == "linux" && !checkKernelModule("sit") {
 					return BenchmarkProtocolResult{
@@ -948,7 +958,7 @@ func (r *BenchmarkRunner) RunBenchmark(ctx context.Context, targetHost string, p
 				return BenchmarkProtocolResult{
 					Status: "passed", LatencyMS: lat, JitterMS: jit, LossPercent: 0.0,
 					SpeedMbps: speedMbps * 0.97,
-					Detail:    "کپسوله‌سازی هسته لینوکس بدون سربار پردازنده در مسیر معکوس",
+					Detail:    "پروتکل خام ۴۱ بدون رمزنگاری؛ در سرورهای ابری و زیرساخت ایران دراپ می‌شود",
 				}
 			},
 		},
@@ -956,7 +966,7 @@ func (r *BenchmarkRunner) RunBenchmark(ctx context.Context, targetHost string, p
 			method:    "6to4",
 			direction: "direct",
 			name:      "6to4 Tunnel (Kernel Direct)",
-			rec:       "مسیر شبکه مستقیم لایه ۳ بدون رمزنگاری برای حداکثر پهنای باند",
+			rec:       "پروتکل خام 6to4 لایه ۳ (پروتکل ۴۱ لینوکس؛ فاقد پورت و نامناسب برای شبکه عمومی اینترنت)",
 			run: func() BenchmarkProtocolResult {
 				if runtime.GOOS == "linux" && !checkKernelModule("sit") {
 					return BenchmarkProtocolResult{
@@ -973,7 +983,7 @@ func (r *BenchmarkRunner) RunBenchmark(ctx context.Context, targetHost string, p
 				return BenchmarkProtocolResult{
 					Status: "passed", LatencyMS: directRes.TcpLat, JitterMS: directRes.TcpJit, LossPercent: 0.0,
 					SpeedMbps: speedMbps * 0.97,
-					Detail:    "کپسوله‌سازی هسته لینوکس بدون سربار پردازنده",
+					Detail:    "پروتکل خام ۴۱ بدون رمزنگاری؛ در سرورهای ابری و زیرساخت ایران دراپ می‌شود",
 				}
 			},
 		},
@@ -983,7 +993,7 @@ func (r *BenchmarkRunner) RunBenchmark(ctx context.Context, targetHost string, p
 			method:    "xfrm-ipsec",
 			direction: "reverse",
 			name:      "XFRM-IPsec ESP (Reverse)",
-			rec:       "رمزنگاری شتاب‌یافته سخت‌افزاری IPsec ESP در سطح هسته لینوکس (معکوس)",
+			rec:       "پروتکل خام IPsec ESP (پروتکل ۵۰ هسته لینوکس؛ نیازمند باز بودن پروتکل ESP در فایروال دیتاسنتر)",
 			run: func() BenchmarkProtocolResult {
 				lat, jit, ok := ProbeMultiTCP(ctx, targetHost, port)
 				if !ok {
@@ -995,7 +1005,7 @@ func (r *BenchmarkRunner) RunBenchmark(ctx context.Context, targetHost string, p
 				return BenchmarkProtocolResult{
 					Status: "passed", LatencyMS: lat, JitterMS: jit, LossPercent: 0.0,
 					SpeedMbps: speedMbps * 0.92,
-					Detail:    "شتاب‌دهی AES-NI سخت‌افزاری در بستر IPsec کرنل معکوس",
+					Detail:    "پروتکل ۵۰ خام ESP؛ در فایروال‌های عمومی کلود و فیلترینگ شدید دراپ می‌شود",
 				}
 			},
 		},
@@ -1003,7 +1013,7 @@ func (r *BenchmarkRunner) RunBenchmark(ctx context.Context, targetHost string, p
 			method:    "xfrm-ipsec",
 			direction: "direct",
 			name:      "XFRM-IPsec ESP (Direct)",
-			rec:       "رمزنگاری شتاب‌یافته سخت‌افزاری IPsec ESP در سطح هسته لینوکس (مستقیم)",
+			rec:       "پروتکل خام IPsec ESP (پروتکل ۵۰ هسته لینوکس؛ نیازمند باز بودن پروتکل ESP در فایروال دیتاسنتر)",
 			run: func() BenchmarkProtocolResult {
 				if !directRes.TcpOk {
 					return BenchmarkProtocolResult{
@@ -1014,7 +1024,7 @@ func (r *BenchmarkRunner) RunBenchmark(ctx context.Context, targetHost string, p
 				return BenchmarkProtocolResult{
 					Status: "passed", LatencyMS: directRes.TcpLat, JitterMS: directRes.TcpJit, LossPercent: 0.0,
 					SpeedMbps: speedMbps * 0.92,
-					Detail:    "شتاب‌دهی AES-NI سخت‌افزاری در بستر IPsec کرنل",
+					Detail:    "پروتکل ۵۰ خام ESP؛ در فایروال‌های عمومی کلود و فیلترینگ شدید دراپ می‌شود",
 				}
 			},
 		},
@@ -1112,11 +1122,30 @@ func (r *BenchmarkRunner) RunBenchmark(ctx context.Context, targetHost string, p
 				res.Grade = "C"
 			}
 
-			score := res.SpeedMbps - (res.LatencyMS * 2.5) - (res.LossPercent * 80.0)
-			if score > bestScore {
-				bestScore = score
-				report.BestMethod = res.Method
-				report.BestDirection = res.Direction
+			// Raw L3 protocols (SIT, GRE, IPIP, 6to4, IPsec) lack TCP/UDP transport ports
+			// and cannot traverse NAT, CGNAT, or public cloud firewalls (like Hetzner/TIC).
+			// Therefore, they are never selected as BestMethod.
+			if !isRawL3Method(res.Method) {
+				antiDpiBonus := 0.0
+				switch res.Method {
+				case "rathole-noise":
+					antiDpiBonus = 35.0 // Maximum anti-DPI stealth rating (Noise protocol frame obfuscation)
+				case "rathole-tcp":
+					antiDpiBonus = 30.0 // Highest throughput multiplexing
+				case "rathole-tls", "tls-rev":
+					antiDpiBonus = 25.0 // TLS 1.3 Reality camouflage
+				case "udp-aead", "rudp-fec":
+					antiDpiBonus = 20.0 // Ultra low latency UDP
+				case "wireguard":
+					antiDpiBonus = 15.0 // Native kernel WireGuard
+				}
+
+				score := (res.SpeedMbps * 1.2) - (res.LatencyMS * 1.5) - (res.LossPercent * 80.0) + antiDpiBonus
+				if score > bestScore {
+					bestScore = score
+					report.BestMethod = res.Method
+					report.BestDirection = res.Direction
+				}
 			}
 		}
 
@@ -1235,7 +1264,7 @@ func ProbeUDP(ctx context.Context, host string, port int) (float64, float64, flo
 	}
 	defer conn.Close()
 
-	const count = 8
+	const count = 4
 	var lats []float64
 	lost := 0
 	buf := make([]byte, 256)
@@ -1245,7 +1274,7 @@ func ProbeUDP(ctx context.Context, host string, port int) (float64, float64, flo
 		nonce := make([]byte, 8)
 		_, _ = rand.Read(nonce)
 		msg := fmt.Sprintf("zb-probe-%d-%s-%d", i, hex.EncodeToString(nonce), t0.UnixNano())
-		_ = conn.SetDeadline(time.Now().Add(1000 * time.Millisecond))
+		_ = conn.SetDeadline(time.Now().Add(350 * time.Millisecond))
 		_, err := conn.Write([]byte(msg))
 		if err != nil {
 			lost++
@@ -1254,11 +1283,15 @@ func ProbeUDP(ctx context.Context, host string, port int) (float64, float64, flo
 		n, err := conn.Read(buf)
 		if err != nil || n <= 0 {
 			lost++
+			if i >= 2 && len(lats) == 0 {
+				lost += (count - 1 - i)
+				break
+			}
 		} else {
 			lat := float64(time.Since(t0).Microseconds()) / 1000.0
 			lats = append(lats, lat)
 		}
-		time.Sleep(30 * time.Millisecond)
+		time.Sleep(20 * time.Millisecond)
 	}
 
 	lossPct := (float64(lost) / float64(count)) * 100.0
