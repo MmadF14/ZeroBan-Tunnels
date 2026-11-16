@@ -6,7 +6,7 @@ import { PMTUResult, TCPResult, TracerouteHop, BanReport, ConntrackStats, SoakRe
 import { BenchmarkTester } from '../components/BenchmarkTester';
 
 interface DiagnosticsPageProps {
-  onSelectForTunnel?: (method: string, direction: string, remoteIP: string) => void;
+  onSelectForTunnel?: (method: string, direction: string, remoteIP: string, role?: string) => void;
 }
 
 export const DiagnosticsPage: React.FC<DiagnosticsPageProps> = ({ onSelectForTunnel }) => {

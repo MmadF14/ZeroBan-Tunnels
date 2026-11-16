@@ -1700,22 +1700,56 @@ func (s *Server) handleClearLogs(w http.ResponseWriter, r *http.Request) {
 // --- Benchmark & Sync Tester Handlers ---
 
 type BenchmarkProbeRequest struct {
-	Action string `json:"action"` // "ping", "burst"
-	Size   int    `json:"size"`   // bytes for burst
+	Action     string `json:"action"` // "ping", "burst", "test_direct"
+	Size       int    `json:"size"`   // bytes for burst
+	TargetHost string `json:"target_host"`
+	TargetPort int    `json:"target_port"`
 }
 
 func (s *Server) handleBenchmarkProbe(w http.ResponseWriter, r *http.Request) {
 	var req BenchmarkProbeRequest
 	_ = s.readJSON(r, &req)
 
+	if req.Action == "test_direct" {
+		targetHost := strings.TrimSpace(req.TargetHost)
+		if targetHost == "" {
+			targetHost = clientIP(r)
+		}
+		targetPort := req.TargetPort
+		if targetPort <= 0 {
+			targetPort = 8443
+		}
+
+		ctx, cancel := context.WithTimeout(r.Context(), 6*time.Second)
+		defer cancel()
+
+		tcpLat, tcpJit, tcpOk := diag.ProbeMultiTCP(ctx, targetHost, targetPort)
+		tlsLat, tlsJit, tlsOk := diag.ProbeTLS(ctx, targetHost, targetPort)
+		udpLat, udpLoss, udpJit := diag.ProbeUDP(ctx, targetHost, targetPort)
+
+		s.writeJSON(w, http.StatusOK, map[string]any{
+			"status":   "ok",
+			"tcp_ok":   tcpOk,
+			"tcp_lat":  tcpLat,
+			"tcp_jit":  tcpJit,
+			"tls_ok":   tlsOk,
+			"tls_lat":  tlsLat,
+			"tls_jit":  tlsJit,
+			"udp_lat":  udpLat,
+			"udp_loss": udpLoss,
+			"udp_jit":  udpJit,
+		})
+		return
+	}
+
 	if req.Action == "burst" {
 		size := req.Size
-		if size <= 0 || size > 2*1024*1024 {
-			size = 512 * 1024 // 512KB default burst
+		if size <= 0 || size > 16*1024*1024 {
+			size = 2 * 1024 * 1024 // 2MB default burst
 		}
 		w.Header().Set("Content-Type", "application/octet-stream")
 		w.WriteHeader(http.StatusOK)
-		buf := make([]byte, 32*1024)
+		buf := make([]byte, 64*1024)
 		for remaining := size; remaining > 0; {
 			toWrite := len(buf)
 			if toWrite > remaining {

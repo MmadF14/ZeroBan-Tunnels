@@ -509,7 +509,7 @@ func (c *Carrier) recvLoop(conn *net.UDPConn) {
 		}
 
 		if msgType == msgKeepalive {
-			// Keepalive handled
+			// Keepalive handled (lastRxAuth already updated above)
 			continue
 		}
 

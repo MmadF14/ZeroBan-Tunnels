@@ -20,7 +20,7 @@ const AppContent: React.FC = () => {
   const [authenticated, setAuthenticated] = useState<boolean | null>(null);
   const [activeTab, setActiveTab] = useState<string>('dashboard');
   const [selectedTunnel, setSelectedTunnel] = useState<Tunnel | null>(null);
-  const [wizardPreset, setWizardPreset] = useState<{ method?: string; direction?: string; remoteIP?: string } | null>(null);
+  const [wizardPreset, setWizardPreset] = useState<{ method?: string; direction?: string; remoteIP?: string; role?: string } | null>(null);
 
   useEffect(() => {
     const checkAuth = async () => {
@@ -134,8 +134,8 @@ const AppContent: React.FC = () => {
               {activeTab === 'forwards' && <ForwardsPage />}
               {activeTab === 'diagnostics' && (
                 <DiagnosticsPage
-                  onSelectForTunnel={(method, direction, remoteIP) => {
-                    setWizardPreset({ method, direction, remoteIP });
+                  onSelectForTunnel={(method, direction, remoteIP, role) => {
+                    setWizardPreset({ method, direction, remoteIP, role });
                     setActiveTab('new-tunnel');
                   }}
                 />

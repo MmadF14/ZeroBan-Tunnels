@@ -23,7 +23,7 @@ import {
 } from 'lucide-react';
 
 interface BenchmarkTesterProps {
-  onSelectForTunnel?: (method: string, direction: string, remoteIP: string) => void;
+  onSelectForTunnel?: (method: string, direction: string, remoteIP: string, role?: string) => void;
 }
 
 export const BenchmarkTester: React.FC<BenchmarkTesterProps> = ({ onSelectForTunnel }) => {
@@ -471,7 +471,7 @@ export const BenchmarkTester: React.FC<BenchmarkTesterProps> = ({ onSelectForTun
                             {onSelectForTunnel && r.status !== 'blocked' && r.status !== 'failed' ? (
                               <button
                                 type="button"
-                                onClick={() => onSelectForTunnel(r.method, r.direction, benchmarkReport.iran_addr)}
+                                onClick={() => onSelectForTunnel(r.method, r.direction, benchmarkReport.iran_addr, roleTab)}
                                 className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1 mx-auto transition-all ${
                                   isBest
                                     ? 'bg-emerald-600 hover:bg-emerald-500 text-white shadow-md shadow-emerald-900/30'

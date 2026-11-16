@@ -259,10 +259,11 @@ func (c *Carrier) setupLinuxTunnel() error {
 		}
 	}
 
-	if c.cfg.LocalIP != "" && c.cfg.PeerIP != "" {
-		_ = exec.Command("ip", "addr", "add", c.cfg.LocalIP+"/30", "peer", c.cfg.PeerIP+"/30", "dev", ifName).Run()
-	} else if c.cfg.LocalIP != "" {
-		_ = exec.Command("ip", "addr", "add", c.cfg.LocalIP+"/30", "dev", ifName).Run()
+	_ = exec.Command("ip", "addr", "flush", "dev", ifName).Run()
+	if c.cfg.LocalIP != "" {
+		if out, err := exec.Command("ip", "addr", "add", c.cfg.LocalIP+"/30", "dev", ifName).CombinedOutput(); err != nil {
+			return fmt.Errorf("ip addr add %s/30 on %s: %s: %w", c.cfg.LocalIP, ifName, string(out), err)
+		}
 	}
 	if out, err := exec.Command("ip", "link", "set", "dev", ifName, "mtu", strconv.Itoa(mtu), "up").CombinedOutput(); err != nil {
 		return fmt.Errorf("ip link set up: %s: %w", string(out), err)

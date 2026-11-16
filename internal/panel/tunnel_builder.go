@@ -199,18 +199,18 @@ func (in *TunnelInput) ToTunnel(ctx context.Context, st *store.Store) (*config.T
 	}
 	t.Name = cleanName
 
-	if t.IranAddr == "" {
-		if in.RemoteIP != "" && t.Role == config.RoleKharej {
-			t.IranAddr = in.RemoteIP
-		} else {
-			t.IranAddr = "127.0.0.1"
+	remote := strings.TrimSpace(in.RemoteIP)
+	if t.Role == config.RoleKharej {
+		if remote != "" {
+			t.IranAddr = remote
+		}
+	} else {
+		if remote != "" {
+			t.ActiveAddr = remote
 		}
 	}
-
-	p := strings.ToLower(t.Profile)
-	isDirect := strings.Contains(p, "direct") || strings.Contains(p, "forward")
-	if isDirect && in.RemoteIP != "" {
-		t.ActiveAddr = in.RemoteIP
+	if t.IranAddr == "" {
+		t.IranAddr = "127.0.0.1"
 	}
 
 	cleanSubnet := strings.TrimSpace(in.Subnet)

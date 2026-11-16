@@ -7,6 +7,7 @@ import (
 	"net/netip"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 
 	"github.com/MmadF14/zeroban-tunnels/internal/carrier"
@@ -97,12 +98,22 @@ func runEngine(name string) error {
 		isKernel = true
 	}
 
+	remoteAddr := t.EffectiveAddr()
+	p := strings.ToLower(t.Profile)
+	isDirect := strings.Contains(p, "direct") || strings.Contains(p, "forward")
+	if t.Role == config.RoleIran && isDirect && t.ActiveAddr != "" {
+		remoteAddr = t.ActiveAddr
+	}
+	if t.Role == config.RoleKharej && !isDirect && t.IranAddr != "" {
+		remoteAddr = t.IranAddr
+	}
+
 	if isKernel {
 		c, err := kerneltun.New(kerneltun.Config{
 			TunnelName: t.Name,
 			Method:     t.EffectiveMethod(),
 			Role:       t.Role,
-			RemoteAddr: t.EffectiveAddr(),
+			RemoteAddr: remoteAddr,
 			LocalIP:    localIP.String(),
 			PeerIP:     peerIP.String(),
 			Port:       t.EffectivePort(),
@@ -141,7 +152,7 @@ func runEngine(name string) error {
 			TunnelName: t.Name,
 			Role:       t.Role,
 			Profile:    t.Profile,
-			IranAddr:   t.EffectiveAddr(),
+			IranAddr:   remoteAddr,
 			Port:       t.EffectivePort(),
 			Secret:     t.Secret,
 			MTU:        t.MTU,
@@ -150,7 +161,7 @@ func runEngine(name string) error {
 		c, err = tlsrev.New(tlsrev.Config{
 			TunnelName: t.Name,
 			Role:       t.Role,
-			IranAddr:   t.EffectiveAddr(),
+			IranAddr:   remoteAddr,
 			Port:       t.EffectivePort(),
 			Secret:     t.Secret,
 			SNI:        t.SNI,
@@ -160,7 +171,7 @@ func runEngine(name string) error {
 		c, err = wscdn.New(wscdn.Config{
 			TunnelName: t.Name,
 			Role:       t.Role,
-			IranAddr:   t.EffectiveAddr(),
+			IranAddr:   remoteAddr,
 			Port:       t.EffectivePort(),
 			Secret:     t.Secret,
 			SNI:        t.SNI,
@@ -171,7 +182,7 @@ func runEngine(name string) error {
 		c, err = ssaead.New(ssaead.Config{
 			TunnelName: t.Name,
 			Role:       t.Role,
-			IranAddr:   t.EffectiveAddr(),
+			IranAddr:   remoteAddr,
 			Port:       t.EffectivePort(),
 			Secret:     t.Secret,
 			Profile:    t.Profile,
@@ -188,7 +199,7 @@ func runEngine(name string) error {
 		c, err = rathole.New(rathole.Config{
 			TunnelName: t.Name,
 			Role:       t.Role,
-			IranAddr:   t.EffectiveAddr(),
+			IranAddr:   remoteAddr,
 			Port:       t.EffectivePort(),
 			Secret:     t.Secret,
 			Profile:    profile,

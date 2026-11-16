@@ -22,7 +22,7 @@ import {
 } from 'lucide-react';
 
 interface NewTunnelWizardProps {
-  preset?: { method?: string; direction?: string; remoteIP?: string } | null;
+  preset?: { method?: string; direction?: string; remoteIP?: string; role?: string } | null;
   onComplete: () => void;
   onCancel: () => void;
 }
@@ -48,6 +48,9 @@ export const NewTunnelWizard: React.FC<NewTunnelWizardProps> = ({ preset, onComp
         setTunnelMode(preset.direction);
       }
       if (preset.remoteIP) setRemoteIP(preset.remoteIP);
+      if (preset.role) {
+        setRole(preset.role as Role);
+      }
     }
   }, [preset]);
 
