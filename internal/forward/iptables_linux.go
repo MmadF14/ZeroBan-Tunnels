@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -163,18 +164,34 @@ func (b *iptablesBackend) Apply(ctx context.Context, cfg Config) error {
 		return fmt.Errorf("kharej policy routing: %w", err)
 	}
 
-	// 5. Multi-hop relay forwarding on Kharej (relay node)
+	// 5. Multi-hop relay forwarding or local backend forwarding on Kharej
+	_ = os.WriteFile("/proc/sys/net/ipv4/conf/all/route_localnet", []byte("1\n"), 0644)
+	_ = os.WriteFile(fmt.Sprintf("/proc/sys/net/ipv4/conf/%s/route_localnet", iface), []byte("1\n"), 0644)
+
+	// Automatic local delivery: redirect incoming tunnel traffic for Kharej tunnel IP to localhost
+	// This ensures any port forwarded from Iran automatically reaches the local backend service (Xray/V2ray/Marzban)
+	if cfg.KharejIP.IsValid() {
+		_ = b.run(ctx, "-t", "nat", "-A", "ZB-PREROUTING", "-i", iface, "-d", cfg.KharejIP.String(), "-j", "DNAT", "--to-destination", "127.0.0.1")
+	}
+
 	for _, f := range cfg.Forwards {
-		if !f.Enabled || f.TargetAddr == "" {
+		if !f.Enabled {
 			continue
 		}
-		targetPort := f.DestPort
-		if f.TargetPort > 0 {
-			targetPort = f.TargetPort
+		if f.TargetAddr != "" {
+			targetPort := f.DestPort
+			if f.TargetPort > 0 {
+				targetPort = f.TargetPort
+			}
+			dest := fmt.Sprintf("%s:%d", f.TargetAddr, targetPort)
+			_ = b.run(ctx, "-t", "nat", "-A", "ZB-PREROUTING", "-p", string(f.Proto), "-i", iface, "--dport", strconv.Itoa(f.DestPort), "-j", "DNAT", "--to-destination", dest)
+			_ = b.run(ctx, "-t", "nat", "-A", "ZB-POSTROUTING", "-p", string(f.Proto), "-d", f.TargetAddr, "--dport", strconv.Itoa(targetPort), "-j", "MASQUERADE")
+		} else {
+			// Local backend DNAT: forward incoming tunnel traffic on DestPort directly to 127.0.0.1:DestPort
+			// This ensures services bound to localhost (e.g. Xray, V2ray, Marzban) receive traffic seamlessly!
+			dest := fmt.Sprintf("127.0.0.1:%d", f.DestPort)
+			_ = b.run(ctx, "-t", "nat", "-A", "ZB-PREROUTING", "-p", string(f.Proto), "-i", iface, "--dport", strconv.Itoa(f.DestPort), "-j", "DNAT", "--to-destination", dest)
 		}
-		dest := fmt.Sprintf("%s:%d", f.TargetAddr, targetPort)
-		_ = b.run(ctx, "-t", "nat", "-A", "ZB-PREROUTING", "-p", string(f.Proto), "-i", iface, "--dport", strconv.Itoa(f.DestPort), "-j", "DNAT", "--to-destination", dest)
-		_ = b.run(ctx, "-t", "nat", "-A", "ZB-POSTROUTING", "-p", string(f.Proto), "-d", f.TargetAddr, "--dport", strconv.Itoa(targetPort), "-j", "MASQUERADE")
 	}
 
 	return nil

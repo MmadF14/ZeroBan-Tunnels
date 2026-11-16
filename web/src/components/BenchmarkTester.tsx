@@ -50,8 +50,8 @@ export const BenchmarkTester: React.FC<BenchmarkTesterProps> = ({ onSelectForTun
       }
     }
 
-    // Load any synchronized benchmark report from store
-    (async () => {
+    // Load any synchronized benchmark report from store and periodically poll for updates
+    const fetchLatest = async () => {
       try {
         const latest = await api.getLatestBenchmarkReport();
         if (latest && latest.results && latest.results.length > 0) {
@@ -60,7 +60,10 @@ export const BenchmarkTester: React.FC<BenchmarkTesterProps> = ({ onSelectForTun
       } catch {
         // No report stored yet
       }
-    })();
+    };
+    fetchLatest();
+    const interval = setInterval(fetchLatest, 3000);
+    return () => clearInterval(interval);
   }, []);
 
   // Kharej state (running benchmark)

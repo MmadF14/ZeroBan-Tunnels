@@ -2,6 +2,7 @@ package rathole
 
 import (
 	"context"
+	"crypto/cipher"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/binary"
@@ -28,8 +29,10 @@ const (
 	defaultAuthTimeout  = 5 * time.Second
 	authFrameSize       = 44
 	maxClockSkew        = 60 * time.Second
-	recvQueueSize       = 512
-	channelQueueSize    = 256
+	recvQueueSize       = 2048
+	channelQueueSize    = 1024
+	tagSize             = 16
+	maxChunkPayload     = 65535
 
 	frameData byte = 0x01
 	framePing byte = 0x02
@@ -72,8 +75,8 @@ type Carrier struct {
 	rrIdx    atomic.Uint32
 	isServer bool
 
-	sealer *crypto.Sealer
-	opener *crypto.Opener
+	sendAEAD cipher.AEAD
+	recvAEAD cipher.AEAD
 
 	ctx       context.Context
 	cancel    context.CancelFunc
@@ -87,6 +90,8 @@ type channel struct {
 	lastPong  atomic.Int64
 	closed    atomic.Bool
 	closeChan chan struct{}
+	sendNonce atomic.Uint64
+	recvNonce atomic.Uint64
 }
 
 // New creates a new rathole carrier instance.
@@ -163,8 +168,8 @@ func New(cfg Config, log *slog.Logger) (*Carrier, error) {
 		rl:        logging.NewRateLimited(tunnelLog, cfg.RateLimitWindow),
 		recvQueue: make(chan []byte, recvQueueSize),
 		isServer:  isServer,
-		sealer:    crypto.NewSealer(sealerAEAD),
-		opener:    crypto.NewOpener(openerAEAD),
+		sendAEAD:  sealerAEAD,
+		recvAEAD:  openerAEAD,
 		ctx:       ctx,
 		cancel:    cancel,
 	}
@@ -267,6 +272,69 @@ func (c *Carrier) Close() error {
 	return nil
 }
 
+func tuneSocket(conn net.Conn) {
+	if tc, ok := conn.(*net.TCPConn); ok {
+		_ = tc.SetNoDelay(true)
+		_ = tc.SetReadBuffer(1024 * 1024)
+		_ = tc.SetWriteBuffer(1024 * 1024)
+		_ = tc.SetKeepAlive(true)
+		_ = tc.SetKeepAlivePeriod(15 * time.Second)
+	}
+}
+
+func makeNonce(val uint64) [12]byte {
+	var n [12]byte
+	binary.LittleEndian.PutUint64(n[4:], val)
+	return n
+}
+
+func writeChunk(w io.Writer, aead cipher.AEAD, nonceCounter *atomic.Uint64, payload []byte) error {
+	pLen := len(payload)
+	if pLen > maxChunkPayload {
+		return errors.New("rathole: chunk too large")
+	}
+
+	var lenBuf [2]byte
+	binary.BigEndian.PutUint16(lenBuf[:], uint16(pLen))
+
+	n1 := makeNonce(nonceCounter.Add(1) - 1)
+	sealedLen := aead.Seal(nil, n1[:], lenBuf[:], nil)
+
+	n2 := makeNonce(nonceCounter.Add(1) - 1)
+	sealedPayload := aead.Seal(nil, n2[:], payload, nil)
+
+	out := append(sealedLen, sealedPayload...)
+	_, err := w.Write(out)
+	return err
+}
+
+func readChunk(r io.Reader, aead cipher.AEAD, nonceCounter *atomic.Uint64) ([]byte, error) {
+	var sealedLen [2 + tagSize]byte
+	if _, err := io.ReadFull(r, sealedLen[:]); err != nil {
+		return nil, err
+	}
+
+	n1 := makeNonce(nonceCounter.Add(1) - 1)
+	lenPlain, err := aead.Open(nil, n1[:], sealedLen[:], nil)
+	if err != nil {
+		return nil, fmt.Errorf("length auth failed: %w", err)
+	}
+	pLen := binary.BigEndian.Uint16(lenPlain)
+
+	sealedPayload := make([]byte, int(pLen)+tagSize)
+	if _, err := io.ReadFull(r, sealedPayload); err != nil {
+		return nil, err
+	}
+
+	n2 := makeNonce(nonceCounter.Add(1) - 1)
+	payload, err := aead.Open(nil, n2[:], sealedPayload, nil)
+	if err != nil {
+		return nil, fmt.Errorf("payload auth failed: %w", err)
+	}
+
+	return payload, nil
+}
+
 // --- Server Loop ---
 
 func (c *Carrier) serverLoop() {
@@ -298,21 +366,7 @@ func (c *Carrier) serverLoop() {
 		}
 
 		go func(rawConn net.Conn) {
-			_ = rawConn.SetDeadline(time.Now().Add(defaultAuthTimeout))
-			var authBuf [authFrameSize]byte
-			if _, err := io.ReadFull(rawConn, authBuf[:]); err != nil {
-				c.counters.IncAuthFail()
-				_ = rawConn.Close()
-				return
-			}
-			_ = rawConn.SetDeadline(time.Time{})
-
-			if err := c.verifyAuth(authBuf[:]); err != nil {
-				c.counters.IncAuthFail()
-				c.log.Warn("rathole channel auth failed", "remote", rawConn.RemoteAddr().String(), "err", err)
-				_ = rawConn.Close()
-				return
-			}
+			tuneSocket(rawConn)
 
 			chID := nextID.Add(1)
 			ch := &channel{
@@ -322,6 +376,23 @@ func (c *Carrier) serverLoop() {
 				closeChan: make(chan struct{}),
 			}
 			ch.lastPong.Store(time.Now().UnixNano())
+
+			_ = rawConn.SetDeadline(time.Now().Add(defaultAuthTimeout))
+			authPayload, err := readChunk(rawConn, c.recvAEAD, &ch.recvNonce)
+			if err != nil {
+				c.counters.IncAuthFail()
+				c.log.Warn("rathole channel auth chunk read failed", "remote", rawConn.RemoteAddr().String(), "err", err)
+				_ = rawConn.Close()
+				return
+			}
+			_ = rawConn.SetDeadline(time.Time{})
+
+			if err := c.verifyAuth(authPayload); err != nil {
+				c.counters.IncAuthFail()
+				c.log.Warn("rathole channel auth failed", "remote", rawConn.RemoteAddr().String(), "err", err)
+				_ = rawConn.Close()
+				return
+			}
 
 			c.addChannel(ch)
 			c.runChannel(ch)
@@ -360,17 +431,9 @@ func (c *Carrier) workerLoop(workerID uint32) {
 			}
 			continue
 		}
+		tuneSocket(conn)
 
 		backoff = 1 * time.Second
-
-		// Send Auth frame
-		_ = conn.SetDeadline(time.Now().Add(defaultAuthTimeout))
-		authBuf := c.createAuth(workerID)
-		if _, err := conn.Write(authBuf); err != nil {
-			_ = conn.Close()
-			continue
-		}
-		_ = conn.SetDeadline(time.Time{})
 
 		ch := &channel{
 			id:        workerID,
@@ -379,6 +442,15 @@ func (c *Carrier) workerLoop(workerID uint32) {
 			closeChan: make(chan struct{}),
 		}
 		ch.lastPong.Store(time.Now().UnixNano())
+
+		// Send Auth chunk
+		_ = conn.SetDeadline(time.Now().Add(defaultAuthTimeout))
+		authBuf := c.createAuth(workerID)
+		if err := writeChunk(conn, c.sendAEAD, &ch.sendNonce, authBuf); err != nil {
+			_ = conn.Close()
+			continue
+		}
+		_ = conn.SetDeadline(time.Time{})
 
 		c.addChannel(ch)
 		c.runChannel(ch)
@@ -461,7 +533,7 @@ func (c *Carrier) runChannel(ch *channel) {
 				binary.BigEndian.PutUint64(pingFrame[1:9], uint64(time.Now().UnixNano()))
 
 				_ = ch.conn.SetWriteDeadline(time.Now().Add(2 * time.Second))
-				_, err := ch.conn.Write(pingFrame[:])
+				err := writeChunk(ch.conn, c.sendAEAD, &ch.sendNonce, pingFrame[:])
 				_ = ch.conn.SetWriteDeadline(time.Time{})
 				if err != nil {
 					c.closeChannel(ch)
@@ -485,20 +557,12 @@ func (c *Carrier) runChannel(ch *channel) {
 					return
 				}
 
-				seq, sealed, err := c.sealer.Seal(nil, pkt, nil)
-				if err != nil {
-					continue
-				}
-
-				payloadLen := 8 + len(sealed)
-				buf := make([]byte, 1+2+payloadLen)
+				buf := make([]byte, 1+len(pkt))
 				buf[0] = frameData
-				binary.BigEndian.PutUint16(buf[1:3], uint16(payloadLen))
-				binary.BigEndian.PutUint64(buf[3:11], seq)
-				copy(buf[11:], sealed)
+				copy(buf[1:], pkt)
 
 				_ = ch.conn.SetWriteDeadline(time.Now().Add(5 * time.Second))
-				_, err = ch.conn.Write(buf)
+				err := writeChunk(ch.conn, c.sendAEAD, &ch.sendNonce, buf)
 				_ = ch.conn.SetWriteDeadline(time.Time{})
 				if err != nil {
 					c.closeChannel(ch)
@@ -516,66 +580,31 @@ func (c *Carrier) runChannel(ch *channel) {
 				return
 			}
 
-			var typeBuf [1]byte
-			if _, err := io.ReadFull(ch.conn, typeBuf[:]); err != nil {
+			payload, err := readChunk(ch.conn, c.recvAEAD, &ch.recvNonce)
+			if err != nil {
 				c.closeChannel(ch)
 				return
 			}
+			if len(payload) == 0 {
+				continue
+			}
 
-			switch typeBuf[0] {
+			switch payload[0] {
 			case framePing:
-				var tsBuf [8]byte
-				if _, err := io.ReadFull(ch.conn, tsBuf[:]); err != nil {
-					c.closeChannel(ch)
-					return
+				if len(payload) >= 9 {
+					var pongBuf [9]byte
+					pongBuf[0] = framePong
+					copy(pongBuf[1:9], payload[1:9])
+					_ = ch.conn.SetWriteDeadline(time.Now().Add(2 * time.Second))
+					_ = writeChunk(ch.conn, c.sendAEAD, &ch.sendNonce, pongBuf[:])
+					_ = ch.conn.SetWriteDeadline(time.Time{})
 				}
-				var pongBuf [9]byte
-				pongBuf[0] = framePong
-				copy(pongBuf[1:9], tsBuf[:])
-				_ = ch.conn.SetWriteDeadline(time.Now().Add(2 * time.Second))
-				_, _ = ch.conn.Write(pongBuf[:])
-				_ = ch.conn.SetWriteDeadline(time.Time{})
 
 			case framePong:
-				var tsBuf [8]byte
-				if _, err := io.ReadFull(ch.conn, tsBuf[:]); err != nil {
-					c.closeChannel(ch)
-					return
-				}
 				ch.lastPong.Store(time.Now().UnixNano())
 
 			case frameData:
-				var lenBuf [2]byte
-				if _, err := io.ReadFull(ch.conn, lenBuf[:]); err != nil {
-					c.closeChannel(ch)
-					return
-				}
-				pLen := int(binary.BigEndian.Uint16(lenBuf[:]))
-				if pLen < 8+crypto.Overhead {
-					c.counters.IncShortPacket()
-					c.closeChannel(ch)
-					return
-				}
-
-				payload := make([]byte, pLen)
-				if _, err := io.ReadFull(ch.conn, payload); err != nil {
-					c.closeChannel(ch)
-					return
-				}
-
-				seq := binary.BigEndian.Uint64(payload[0:8])
-				ciphertext := payload[8:]
-
-				plain, err := c.opener.Open(nil, seq, ciphertext, nil)
-				if err != nil {
-					if errors.Is(err, crypto.ErrReplay) || errors.Is(err, crypto.ErrTooOld) {
-						c.counters.IncReplayDrop()
-					} else {
-						c.counters.IncDecryptFail()
-					}
-					continue
-				}
-
+				plain := payload[1:]
 				c.counters.AddRx(1, uint64(len(plain)))
 				select {
 				case c.recvQueue <- plain:

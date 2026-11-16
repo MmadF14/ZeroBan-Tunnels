@@ -15,11 +15,19 @@ type Method string
 
 const (
 	// Encrypted & Anti-DPI carriers
-	MethodUDPAEAD Method = "udp-aead"
-	MethodTLSRev  Method = "tls-rev"
-	MethodWSCDN   Method = "ws-cdn"
-	MethodSSAEAD  Method = "ss-aead"
-	MethodRathole Method = "rathole"
+	MethodUDPAEAD      Method = "udp-aead"
+	MethodTLSRev       Method = "tls-rev"
+	MethodWSCDN        Method = "ws-cdn"
+	MethodSSAEAD       Method = "ss-aead"
+	MethodRathole      Method = "rathole"
+	MethodRatholeNoise Method = "rathole-noise"
+	MethodRatholeTCP   Method = "rathole-tcp"
+	MethodRatholeTLS   Method = "rathole-tls"
+	MethodRatholeWS    Method = "rathole-ws"
+	MethodKCPFEC       Method = "kcp-fec"
+	MethodRUDPFEC      Method = "rudp-fec"
+	MethodGOSTQUIC     Method = "gost-quic"
+	MethodGOSTGRPC     Method = "gost-grpc"
 
 	// L3 Linux Direct & Kernel tunnels
 	Method6to4      Method = "6to4"

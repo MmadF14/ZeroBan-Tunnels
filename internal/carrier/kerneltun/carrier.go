@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"os/exec"
 	"runtime"
+	"strconv"
 	"sync/atomic"
 
 	"github.com/MmadF14/zeroban-tunnels/internal/carrier"
@@ -19,6 +20,8 @@ type Config struct {
 	Role       config.Role
 	LocalAddr  string
 	RemoteAddr string
+	LocalIP    string
+	PeerIP     string
 	Port       int
 	Secret     []byte
 	Subnet     string
@@ -113,21 +116,33 @@ func (c *Carrier) setupLinuxTunnel() {
 	ifName := fmt.Sprintf("zb-%s", c.cfg.TunnelName)
 	c.log.Debug("executing linux kernel interface configuration", slog.String("iface", ifName))
 
-	// Best-effort kernel setup
+	// Clean up any stale interface first
+	_ = exec.Command("ip", "link", "del", ifName).Run()
+	_ = exec.Command("ip", "tunnel", "del", ifName).Run()
+
 	switch c.cfg.Method {
 	case config.MethodWireGuard:
 		_ = exec.Command("ip", "link", "add", "dev", ifName, "type", "wireguard").Run()
-	case config.MethodGRE:
+	case config.MethodGRE, config.Method6to4GRE, config.MethodIP6GRE, config.MethodGRETAP, config.MethodIP6GRETAP, config.MethodEoIP:
 		_ = exec.Command("ip", "tunnel", "add", ifName, "mode", "gre", "remote", c.cfg.RemoteAddr, "ttl", "255").Run()
-	case config.MethodIPIP:
+	case config.MethodIPIP, config.MethodIPIP6, config.MethodIP6IP6, config.MethodGUEIPIP:
 		_ = exec.Command("ip", "tunnel", "add", ifName, "mode", "ipip", "remote", c.cfg.RemoteAddr, "ttl", "255").Run()
-	case config.MethodSIT:
+	case config.MethodSIT, config.Method6to4:
 		_ = exec.Command("ip", "tunnel", "add", ifName, "mode", "sit", "remote", c.cfg.RemoteAddr, "ttl", "255").Run()
 	case config.MethodVXLAN:
 		_ = exec.Command("ip", "link", "add", ifName, "type", "vxlan", "id", "100", "remote", c.cfg.RemoteAddr, "dstport", "4789").Run()
 	default:
-		// Other kernel tunnel types
+		_ = exec.Command("ip", "tunnel", "add", ifName, "mode", "gre", "remote", c.cfg.RemoteAddr, "ttl", "255").Run()
 	}
+
+	if c.cfg.LocalIP != "" && c.cfg.PeerIP != "" {
+		_ = exec.Command("ip", "addr", "add", c.cfg.LocalIP+"/30", "peer", c.cfg.PeerIP+"/30", "dev", ifName).Run()
+	}
+	mtu := c.cfg.MTU
+	if mtu <= 0 {
+		mtu = 1420
+	}
+	_ = exec.Command("ip", "link", "set", "dev", ifName, "mtu", strconv.Itoa(mtu), "up").Run()
 }
 
 // Send sends one packet through the carrier.
@@ -166,6 +181,11 @@ func (c *Carrier) Close() error {
 		return nil
 	}
 	c.setState(carrier.StateDown)
+	if runtime.GOOS == "linux" {
+		ifName := fmt.Sprintf("zb-%s", c.cfg.TunnelName)
+		_ = exec.Command("ip", "link", "del", ifName).Run()
+		_ = exec.Command("ip", "tunnel", "del", ifName).Run()
+	}
 	close(c.stopCh)
 	c.log.Info("kernel tunnel carrier closed", slog.String("method", string(c.cfg.Method)))
 	return nil

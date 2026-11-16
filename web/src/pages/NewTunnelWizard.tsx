@@ -413,11 +413,16 @@ export const NewTunnelWizard: React.FC<NewTunnelWizardProps> = ({ preset, onComp
               className="w-full bg-[#131e36] border border-slate-700/80 rounded-xl px-3.5 py-2.5 text-xs text-slate-200 focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 transition-colors font-mono"
             >
               <optgroup label="حامل‌های ضد فیلتر و رمزگذاری‌شده (Anti-DPI & Encrypted)">
-                <option value="udp-aead">udp-aead — UDP AEAD (ChaCha20 + ضد فیلتر و پدینگ) [پیشنهادی]</option>
+                <option value="rathole-noise">rathole-noise — Rathole Noise (Noise Protocol - ضد فیلترینگ شدید با آنتروپی تصادفی) [پیشنهادی]</option>
+                <option value="rathole-tcp">rathole-tcp — Rathole TCP-Mux (مالتی‌پلکسر پرسرعت چند گیگابیتی)</option>
+                <option value="rathole-tls">rathole-tls — Rathole TLS (استتار TLS 1.3 Reality دامنه‌های معتبر)</option>
+                <option value="rathole-ws">rathole-ws — Rathole WebSocket (عبور از CDN و فایروال)</option>
+                <option value="rudp-fec">rudp-fec — RUDP-FEC / KCP (تصحیح خطای پیش‌گیرانه Reed-Solomon ضد پکت‌لاس)</option>
+                <option value="udp-aead">udp-aead — UDP AEAD (ChaCha20 + ضد فیلتر و پدینگ)</option>
                 <option value="tls-rev">tls-rev — TLS Reverse (TLS 1.3 Reality استتار ترافیک)</option>
                 <option value="ws-cdn">ws-cdn — WebSocket CDN (پشتیبانی از کلودفلر و CDN)</option>
                 <option value="ss-aead">ss-aead — Shadowsocks 2022 AEAD (رمزنگاری مدرن)</option>
-                <option value="rathole">rathole — Rathole Multiplexer (مالتی‌پلکسر پرسرعت)</option>
+                <option value="rathole">rathole — Rathole Multiplexer (کلاسیک)</option>
               </optgroup>
               <optgroup label="تانل‌های لایه ۳ لینوکس (L3 Direct & Kernel)">
                 <option value="wireguard">wireguard — WireGuard (کرنل ChaCha20-Poly1305)</option>
@@ -511,6 +516,11 @@ export const NewTunnelWizard: React.FC<NewTunnelWizardProps> = ({ preset, onComp
           >
             <option value="">هیچ‌کدام (None)</option>
             <optgroup label="حامل‌های ضد فیلتر و رمزگذاری‌شده (Anti-DPI & Encrypted)">
+              <option value="rathole-noise">rathole-noise — Rathole Noise (Noise Protocol)</option>
+              <option value="rathole-tcp">rathole-tcp — Rathole TCP-Mux</option>
+              <option value="rathole-tls">rathole-tls — Rathole TLS</option>
+              <option value="rathole-ws">rathole-ws — Rathole WebSocket</option>
+              <option value="rudp-fec">rudp-fec — RUDP-FEC / KCP</option>
               <option value="udp-aead">udp-aead — UDP AEAD (ChaCha20-Poly1305)</option>
               <option value="tls-rev">tls-rev — TLS Reverse (TLS 1.3 Reality)</option>
               <option value="ws-cdn">ws-cdn — WebSocket CDN (Cloudflare)</option>

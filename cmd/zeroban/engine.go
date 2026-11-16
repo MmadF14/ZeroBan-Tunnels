@@ -72,6 +72,57 @@ func runEngine(name string) error {
 		return fmt.Errorf("derive tunnel IPs: %w", err)
 	}
 
+	logger := slog.Default().With(slog.String("tunnel", t.Name))
+
+	// Check if this is a native Linux kernel tunnel
+	isKernel := false
+	switch t.EffectiveMethod() {
+	case config.MethodWireGuard,
+		config.Method6to4,
+		config.Method6to4GRE,
+		config.MethodSIT,
+		config.MethodIPIP,
+		config.MethodGRE,
+		config.MethodIP6GRE,
+		config.MethodIPIP6,
+		config.MethodIP6IP6,
+		config.MethodXFRMIPsec,
+		config.MethodFOUGRE,
+		config.MethodGUEIPIP,
+		config.MethodECMPLanes,
+		config.MethodEoIP,
+		config.MethodGRETAP,
+		config.MethodIP6GRETAP,
+		config.MethodVXLAN:
+		isKernel = true
+	}
+
+	if isKernel {
+		c, err := kerneltun.New(kerneltun.Config{
+			TunnelName: t.Name,
+			Method:     t.EffectiveMethod(),
+			Role:       t.Role,
+			RemoteAddr: t.EffectiveAddr(),
+			LocalIP:    localIP.String(),
+			PeerIP:     peerIP.String(),
+			Port:       t.EffectivePort(),
+			Secret:     t.Secret,
+			Subnet:     t.Subnet,
+			MTU:        t.MTU,
+		}, logger)
+		if err != nil {
+			return fmt.Errorf("create kernel carrier for %s: %w", t.Name, err)
+		}
+		if err := c.Start(ctx); err != nil {
+			return fmt.Errorf("start kernel carrier %s: %w", t.Name, err)
+		}
+		defer c.Close()
+
+		logger.Info("kernel tunnel active; running native line-rate routing", "method", t.EffectiveMethod(), "role", t.Role, "port", t.EffectivePort())
+		<-ctx.Done()
+		return nil
+	}
+
 	tunDev, err := tun.Create(tun.Config{
 		Name:  t.Name,
 		Local: localIP,
@@ -83,11 +134,9 @@ func runEngine(name string) error {
 	}
 	defer tunDev.Close()
 
-	logger := slog.Default().With(slog.String("tunnel", t.Name))
-
 	var c carrier.Carrier
 	switch t.EffectiveMethod() {
-	case config.MethodUDPAEAD:
+	case config.MethodUDPAEAD, config.MethodRUDPFEC, config.MethodKCPFEC:
 		c, err = udpaead.New(udpaead.Config{
 			TunnelName: t.Name,
 			Role:       t.Role,
@@ -107,7 +156,7 @@ func runEngine(name string) error {
 			SNI:        t.SNI,
 			Profile:    t.Profile,
 		}, logger)
-	case config.MethodWSCDN:
+	case config.MethodWSCDN, config.MethodRatholeWS:
 		c, err = wscdn.New(wscdn.Config{
 			TunnelName: t.Name,
 			Role:       t.Role,
@@ -127,41 +176,22 @@ func runEngine(name string) error {
 			Secret:     t.Secret,
 			Profile:    t.Profile,
 		}, logger)
-	case config.MethodRathole:
+	case config.MethodRathole, config.MethodRatholeNoise, config.MethodRatholeTCP, config.MethodRatholeTLS:
+		profile := t.Profile
+		if t.EffectiveMethod() == config.MethodRatholeNoise && profile == "" {
+			profile = "noise"
+		} else if t.EffectiveMethod() == config.MethodRatholeTCP && profile == "" {
+			profile = "tcp"
+		} else if t.EffectiveMethod() == config.MethodRatholeTLS && profile == "" {
+			profile = "tls"
+		}
 		c, err = rathole.New(rathole.Config{
 			TunnelName: t.Name,
 			Role:       t.Role,
 			IranAddr:   t.EffectiveAddr(),
 			Port:       t.EffectivePort(),
 			Secret:     t.Secret,
-			Profile:    t.Profile,
-		}, logger)
-	case config.MethodWireGuard,
-		config.Method6to4,
-		config.Method6to4GRE,
-		config.MethodSIT,
-		config.MethodIPIP,
-		config.MethodGRE,
-		config.MethodIP6GRE,
-		config.MethodIPIP6,
-		config.MethodIP6IP6,
-		config.MethodXFRMIPsec,
-		config.MethodFOUGRE,
-		config.MethodGUEIPIP,
-		config.MethodECMPLanes,
-		config.MethodEoIP,
-		config.MethodGRETAP,
-		config.MethodIP6GRETAP,
-		config.MethodVXLAN:
-		c, err = kerneltun.New(kerneltun.Config{
-			TunnelName: t.Name,
-			Method:     t.EffectiveMethod(),
-			Role:       t.Role,
-			RemoteAddr: t.EffectiveAddr(),
-			Port:       t.EffectivePort(),
-			Secret:     t.Secret,
-			Subnet:     t.Subnet,
-			MTU:        t.MTU,
+			Profile:    profile,
 		}, logger)
 	default:
 		return fmt.Errorf("unsupported tunnel method: %s", t.Method)

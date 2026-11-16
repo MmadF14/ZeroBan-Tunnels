@@ -979,6 +979,9 @@ func (s *Server) handleGetTunnelPairLink(w http.ResponseWriter, r *http.Request)
 		s.writeError(w, http.StatusInternalServerError, fmt.Sprintf("pairing link generation failed: %v", err))
 		return
 	}
+	if fwds, err := s.store.ListForwardsByTunnel(r.Context(), tun.ID); err == nil {
+		link.Forwards = fwds
+	}
 	encoded, err := link.Encode()
 	if err != nil {
 		s.logger.Error("handleGetTunnelPairLink failed Encode", slog.Int64("id", id), slog.Any("error", err))
@@ -1003,10 +1006,23 @@ func (s *Server) handlePairTunnel(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, http.StatusBadRequest, fmt.Sprintf("invalid pairing link: %v", err))
 		return
 	}
-	tun := link.ToTunnel(config.RoleKharej)
+	targetRole := config.RoleKharej
+	if link.Role == config.RoleKharej {
+		targetRole = config.RoleIran
+	} else if link.Role == config.RoleIran {
+		targetRole = config.RoleKharej
+	}
+	tun := link.ToTunnel(targetRole)
 	if err := s.store.CreateTunnel(r.Context(), tun); err != nil {
 		s.writeError(w, http.StatusBadRequest, fmt.Sprintf("import tunnel: %v", err))
 		return
+	}
+
+	// Import forwards if bundled in the link
+	for _, f := range link.Forwards {
+		fCopy := f
+		fCopy.TunnelID = tun.ID
+		_ = s.store.CreateForward(r.Context(), &fCopy)
 	}
 
 	// Immediately activate engine service & apply Kharej forward/policy-routing on host

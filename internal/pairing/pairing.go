@@ -25,20 +25,22 @@ var (
 
 // Link represents the decoded payload of a zb:// pairing link.
 type Link struct {
-	Version      int           `json:"v"`
-	Name         string        `json:"name"`
-	Method       config.Method `json:"method"`
-	IranAddr     string        `json:"iran_addr"`
-	Port         int           `json:"port"`
-	Secret       []byte        `json:"secret"`
-	SNI          string        `json:"sni,omitempty"`
-	Profile      string        `json:"profile,omitempty"`
-	Hop          int           `json:"hop,omitempty"`
-	Subnet       string        `json:"subnet"`
-	MTU          int           `json:"mtu,omitempty"`
-	BackupMethod config.Method `json:"backup_method,omitempty"`
-	BackupPort   int           `json:"backup_port,omitempty"`
-	SpareAddrs   []string      `json:"spare_addrs,omitempty"`
+	Version      int              `json:"v"`
+	Name         string           `json:"name"`
+	Role         config.Role      `json:"role,omitempty"`
+	Method       config.Method    `json:"method"`
+	IranAddr     string           `json:"iran_addr"`
+	Port         int              `json:"port"`
+	Secret       []byte           `json:"secret"`
+	SNI          string           `json:"sni,omitempty"`
+	Profile      string           `json:"profile,omitempty"`
+	Hop          int              `json:"hop,omitempty"`
+	Subnet       string           `json:"subnet"`
+	MTU          int              `json:"mtu,omitempty"`
+	BackupMethod config.Method    `json:"backup_method,omitempty"`
+	BackupPort   int              `json:"backup_port,omitempty"`
+	SpareAddrs   []string         `json:"spare_addrs,omitempty"`
+	Forwards     []config.Forward `json:"forwards,omitempty"`
 }
 
 // Encode converts the Link into a zb://<base64url(json)> string.
@@ -157,6 +159,7 @@ func FromTunnel(t *config.Tunnel) (*Link, error) {
 	return &Link{
 		Version:      CurrentVersion,
 		Name:         t.Name,
+		Role:         t.Role,
 		Method:       t.Method,
 		IranAddr:     t.IranAddr,
 		Port:         t.Port,

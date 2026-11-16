@@ -1,5 +1,13 @@
 export type Role = 'iran' | 'kharej';
 export type Method =
+  | 'rathole-noise'
+  | 'rathole-tcp'
+  | 'rathole-tls'
+  | 'rathole-ws'
+  | 'rudp-fec'
+  | 'kcp-fec'
+  | 'gost-quic'
+  | 'gost-grpc'
   | 'udp-aead'
   | 'tls-rev'
   | 'ws-cdn'
