@@ -18,7 +18,8 @@ import {
   AlertCircle,
   X,
   ExternalLink,
-  Power
+  Power,
+  RotateCw
 } from 'lucide-react';
 
 interface TunnelDetailProps {
@@ -144,6 +145,20 @@ export const TunnelDetail: React.FC<TunnelDetailProps> = ({ tunnel, onBack, onRe
       alert(err.message || 'خطا در حذف تانل');
     } finally {
       setDeleting(false);
+    }
+  };
+
+  const [restarting, setRestarting] = useState(false);
+  const handleRestart = async () => {
+    setRestarting(true);
+    try {
+      await api.restartTunnel(tunId);
+      alert(`سرویس تانل "${tunName}" با موفقیت مجدداً راه‌اندازی (Restart) شد.`);
+      onRefresh();
+    } catch (err: any) {
+      alert(err.message || 'خطا در ری‌استارت تانل');
+    } finally {
+      setRestarting(false);
     }
   };
 
@@ -295,6 +310,17 @@ export const TunnelDetail: React.FC<TunnelDetailProps> = ({ tunnel, onBack, onRe
         </button>
 
         <div className="flex items-center gap-2.5 w-full sm:w-auto">
+          {/* Restart Button */}
+          <button
+            onClick={handleRestart}
+            disabled={restarting}
+            className="flex-1 sm:flex-none px-4 py-2 rounded-xl bg-slate-800 hover:bg-amber-500/10 text-amber-400 border border-amber-500/30 hover:border-amber-500/50 text-xs font-semibold flex items-center justify-center gap-2 transition-all shadow-sm shadow-amber-900/10 disabled:opacity-50"
+            title="راه‌اندازی مجدد (Restart) سرویس موتور تانل"
+          >
+            <RotateCw className={`w-4 h-4 ${restarting ? 'animate-spin' : ''}`} />
+            <span>{restarting ? 'در حال اجرا...' : 'ری‌استارت'}</span>
+          </button>
+
           {/* Edit Button */}
           <button
             onClick={handleOpenEdit}

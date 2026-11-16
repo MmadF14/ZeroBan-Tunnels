@@ -2,27 +2,56 @@
 @tailwind components;
 @tailwind utilities;
 
+:root {
+  --zb-bg: #090d16;
+  --zb-surface: #0f172a;
+  --zb-card: #131e36;
+  --zb-border: #1e293b;
+  --zb-text: #f8fafc;
+  --zb-text-muted: #94a3b8;
+  --zb-glass-panel: rgba(19, 30, 54, 0.75);
+  --zb-glass-card: rgba(15, 23, 42, 0.7);
+  --zb-border-subtle: rgba(255, 255, 255, 0.08);
+}
+
+html.light {
+  --zb-bg: #f8fafc;
+  --zb-surface: #ffffff;
+  --zb-card: #ffffff;
+  --zb-border: #e2e8f0;
+  --zb-text: #0f172a;
+  --zb-text-muted: #64748b;
+  --zb-glass-panel: rgba(255, 255, 255, 0.9);
+  --zb-glass-card: rgba(255, 255, 255, 0.95);
+  --zb-border-subtle: rgba(0, 0, 0, 0.08);
+}
+
 @layer base {
   html {
-    font-size: 16.5px; /* Comfortable 110% scale for crisp Persian & English typography */
+    font-size: 16.5px;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+    font-family: 'Vazirmatn', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   }
   body {
-    @apply bg-dark-bg text-slate-100 font-sans text-sm;
+    background-color: var(--zb-bg);
+    color: var(--zb-text);
+    font-family: 'Vazirmatn', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    font-size: 0.875rem;
+    transition: background-color 0.2s ease, color 0.2s ease;
   }
 }
 
 .glass-panel {
-  background: rgba(19, 30, 54, 0.75);
+  background: var(--zb-glass-panel);
   backdrop-filter: blur(14px);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  border: 1px solid var(--zb-border-subtle);
 }
 
 .glass-card {
-  background: rgba(15, 23, 42, 0.7);
+  background: var(--zb-glass-card);
   backdrop-filter: blur(10px);
-  border: 1px solid rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--zb-border-subtle);
 }
 
 .neon-border-emerald {
@@ -39,12 +68,12 @@
   height: 6px;
 }
 ::-webkit-scrollbar-track {
-  background: #090d16;
+  background: var(--zb-bg);
 }
 ::-webkit-scrollbar-thumb {
-  background: #1e293b;
+  background: var(--zb-border);
   border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #334155;
+  background: var(--zb-text-muted);
 }

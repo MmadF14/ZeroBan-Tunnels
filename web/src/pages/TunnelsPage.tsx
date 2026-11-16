@@ -22,7 +22,8 @@ import {
   Server,
   AlertCircle,
   X,
-  Edit3
+  Edit3,
+  RotateCw
 } from 'lucide-react';
 
 interface TunnelsPageProps {
@@ -154,6 +155,25 @@ export const TunnelsPage: React.FC<TunnelsPageProps> = ({ onSelectTunnel, onNavi
       await fetchTunnels();
     } catch (err: any) {
       alert(err.message || 'خطا در حذف تانل');
+    }
+  };
+
+  const [restartingId, setRestartingId] = useState<number | null>(null);
+
+  // Restart tunnel
+  const handleRestartTunnel = async (tun: Tunnel, e: React.MouseEvent) => {
+    e.stopPropagation();
+    const id = tun.id || (tun as any).ID;
+    const name = tun.name || (tun as any).Name || id;
+    setRestartingId(id);
+    try {
+      await api.restartTunnel(id);
+      alert(`سرویس تانل "${name}" با موفقیت مجدداً راه‌اندازی (Restart) شد.`);
+      await fetchTunnels();
+    } catch (err: any) {
+      alert(err.message || 'خطا در ری‌استارت تانل');
+    } finally {
+      setRestartingId(null);
     }
   };
 
@@ -521,6 +541,17 @@ export const TunnelsPage: React.FC<TunnelsPageProps> = ({ onSelectTunnel, onNavi
                   >
                     {isCopiedCmd ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Terminal className="w-3.5 h-3.5 text-slate-400" />}
                     <span>{isCopiedCmd ? 'کپی شد!' : 'دستور لینوکس'}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={(e) => handleRestartTunnel(tun, e)}
+                    disabled={restartingId === tun.id}
+                    className="py-1.5 px-2.5 rounded-lg bg-slate-800/80 hover:bg-amber-500/10 text-slate-200 hover:text-amber-400 border border-slate-700 hover:border-amber-500/30 text-xs flex items-center justify-center gap-1 transition-colors font-medium disabled:opacity-50"
+                    title="راه‌اندازی مجدد (Restart) سرویس موتور تانل"
+                  >
+                    <RotateCw className={`w-3.5 h-3.5 text-amber-400 ${restartingId === tun.id ? 'animate-spin' : ''}`} />
+                    <span>{restartingId === tun.id ? 'در حال اجرا...' : 'ری‌استارت'}</span>
                   </button>
 
                   <button

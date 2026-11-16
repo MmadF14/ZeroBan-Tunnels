@@ -127,6 +127,12 @@ class ApiClient {
     return this.request(`/api/tunnels/${id}`, { method: 'DELETE' });
   }
 
+  async restartTunnel(id: number): Promise<{ status: string; name: string; message: string }> {
+    return this.request<{ status: string; name: string; message: string }>(`/api/tunnels/${id}/restart`, {
+      method: 'POST',
+    });
+  }
+
   async getPairLink(id: number): Promise<{ link: string }> {
     return this.request<{ link: string }>(`/api/tunnels/${id}/pair`);
   }

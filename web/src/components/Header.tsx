@@ -1,6 +1,7 @@
 import React from 'react';
 import { useLanguage } from '../context/LanguageContext';
-import { Shield, Radio, CheckCircle2, AlertTriangle } from 'lucide-react';
+import { useTheme } from '../context/ThemeContext';
+import { Shield, Radio, CheckCircle2, AlertTriangle, Sun, Moon } from 'lucide-react';
 
 interface HeaderProps {
   title: string;
@@ -9,6 +10,7 @@ interface HeaderProps {
 
 export const Header: React.FC<HeaderProps> = ({ title, isHealthy = true }) => {
   const { t } = useLanguage();
+  const { theme, toggleTheme } = useTheme();
 
   return (
     <header className="h-16 border-b border-dark-border bg-dark-surface/60 backdrop-blur-md px-6 flex items-center justify-between sticky top-0 z-20">
@@ -16,7 +18,7 @@ export const Header: React.FC<HeaderProps> = ({ title, isHealthy = true }) => {
         <h2 className="text-lg font-bold text-slate-100">{title}</h2>
       </div>
 
-      <div className="flex items-center gap-4">
+      <div className="flex items-center gap-3">
         {/* Node status pills */}
         <div className="hidden sm:flex items-center gap-2 text-xs">
           <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-dark-card border border-dark-border text-slate-300">
@@ -28,6 +30,16 @@ export const Header: React.FC<HeaderProps> = ({ title, isHealthy = true }) => {
             <span>{t.kharejNode}</span>
           </div>
         </div>
+
+        {/* Theme Toggle Button */}
+        <button
+          type="button"
+          onClick={toggleTheme}
+          className="p-2 rounded-xl bg-dark-card hover:bg-slate-700/50 border border-dark-border text-slate-300 transition-colors shadow-sm"
+          title={theme === 'dark' ? 'تغییر به تم روشن (Light Mode)' : 'تغییر به تم تیره (Dark Mode)'}
+        >
+          {theme === 'dark' ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4 text-indigo-400" />}
+        </button>
 
         {/* System Health Badge */}
         <div className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold border ${

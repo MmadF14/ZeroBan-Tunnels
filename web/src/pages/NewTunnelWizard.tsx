@@ -18,7 +18,12 @@ import {
   Radio,
   Server,
   Network,
-  Zap
+  Zap,
+  ShieldCheck,
+  Layers,
+  Sparkles,
+  Wifi,
+  Cpu
 } from 'lucide-react';
 
 interface NewTunnelWizardProps {
@@ -27,22 +32,171 @@ interface NewTunnelWizardProps {
   onCancel: () => void;
 }
 
+interface ProtocolOption {
+  id: Method;
+  name: string;
+  badge: string;
+  desc: string;
+  category: 'anti-dpi' | 'tcp' | 'udp' | 'kernel';
+  popular?: boolean;
+}
+
+const PROTOCOL_OPTIONS: ProtocolOption[] = [
+  // 1. Anti-DPI & Stealth (Recommended)
+  {
+    id: 'rathole-noise',
+    name: 'Rathole Noise Protocol',
+    badge: 'پیشنهاد طلایی ضد DPI',
+    desc: 'آنتروپی تصادفی خالص (Curve25519 + ChaCha20)؛ بدون سرتیفیکیت و بدون متادیتا برای دور زدن فیلترینگ شدید',
+    category: 'anti-dpi',
+    popular: true,
+  },
+  {
+    id: 'rathole-tls',
+    name: 'Rathole TLS Reality',
+    badge: 'استتار TLS 1.3 Reality',
+    desc: 'جعل SNI دامنه‌های معتبر بین‌المللی جهت پنهان‌سازی ترافیک در قالب وبگردی امن HTTPS',
+    category: 'anti-dpi',
+    popular: true,
+  },
+  {
+    id: 'tls-rev',
+    name: 'TLS Reverse Reality',
+    badge: 'شبیه‌سازی وب‌سرور طعمه',
+    desc: 'پروتکل معکوس TLS 1.3 با پاسخ‌دهی دکوی به پروب‌های فیلترینگ جهت جلوگیری از کشف فعال',
+    category: 'anti-dpi',
+  },
+  {
+    id: 'ws-cdn',
+    name: 'WebSocket CDN',
+    badge: 'عبور از کلودفلر و CDN',
+    desc: 'انتقال ترافیک در بستر وب‌سوکت دوطرفه از پشت شبکه ابری Cloudflare و CDNهای معتبر',
+    category: 'anti-dpi',
+  },
+  {
+    id: 'ss-aead',
+    name: 'Shadowsocks 2022 AEAD',
+    badge: 'رمزنگاری استاندارد AEAD',
+    desc: 'پروتکل استاندارد با فریم‌های تصادفی و فیلتر ضد Replay برای مقابله با بازرسی عمیق بسته',
+    category: 'anti-dpi',
+  },
+
+  // 2. High-Throughput & TCP
+  {
+    id: 'rathole-tcp',
+    name: 'Rathole TCP-Mux',
+    badge: 'حداکثر سرعت و پهنای باند',
+    desc: 'مالتی‌پلکسر پرسرعت چند کاناله موازی با بافرهای ۴ مگابایتی برای اشباع کامل خط و دانلود',
+    category: 'tcp',
+    popular: true,
+  },
+  {
+    id: 'rathole-ws',
+    name: 'Rathole WebSocket',
+    badge: 'وب‌سوکت پرسرعت',
+    desc: 'ارتباط دوطرفه وب‌سوکت پرسرعت با کمترین مصرف پردازنده مناسب سرورهای با منابع محدود',
+    category: 'tcp',
+  },
+  {
+    id: 'rathole',
+    name: 'Rathole Classic',
+    badge: 'مالتی‌پلکسر کلاسیک',
+    desc: 'موتور مالتی‌پلکسر پایه با باز کردن چند پورت همزمان روی یک ارتباط پایدار',
+    category: 'tcp',
+  },
+
+  // 3. Low-Latency & Gaming (UDP)
+  {
+    id: 'udp-aead',
+    name: 'UDP-AEAD (ChaCha20)',
+    badge: 'حداقل پینگ و تاخیر',
+    desc: 'انتقال بسته‌های UDP با رمزنگاری ChaCha20 و جهش پورت هوشمند؛ عالی برای گیمینگ و تماس آنلاین',
+    category: 'udp',
+    popular: true,
+  },
+  {
+    id: 'rudp-fec',
+    name: 'RUDP-FEC (Reed-Solomon)',
+    badge: 'ضد پکت‌لاس تا ۸۰٪',
+    desc: 'الگوریتم تصحیح خطای پیش‌گیرانه با بسته‌های توازن جهت بازسازی آنی پکت‌های مفقود در اینترنت‌های ناپایدار',
+    category: 'udp',
+    popular: true,
+  },
+  {
+    id: 'wireguard',
+    name: 'WireGuard Kernel',
+    badge: 'سریع‌ترین لایه ۳ لینوکس',
+    desc: 'تانل مدرن هسته لینوکس با رمزنگاری ChaCha20-Poly1305 در بستر پکت‌های UDP',
+    category: 'udp',
+  },
+
+  // 4. Kernel L3/L2 Infrastructure
+  {
+    id: 'vxlan',
+    name: 'VXLAN (Port 4789)',
+    badge: 'لایه ۲ اترنت روی UDP',
+    desc: 'کپسوله‌سازی پیشرفته فریم‌های شبکه روی UDP برای ارتباط بین دیتاسنترها',
+    category: 'kernel',
+  },
+  {
+    id: 'gre',
+    name: 'GRE (Proto 47)',
+    badge: 'روتینگ مستقیم لایه ۳',
+    desc: 'تانل استاندارد دیتاسنتری بدون رمزنگاری با حداقل سربار هدر (نیازمند روت مستقیم بدون NAT)',
+    category: 'kernel',
+  },
+  {
+    id: '6to4',
+    name: '6to4 Tunnel',
+    badge: 'لایه ۳ لینوکس',
+    desc: 'کپسوله‌سازی هسته لینوکس برای شبکه‌های اینترانت اختصاصی',
+    category: 'kernel',
+  },
+  {
+    id: 'ipip',
+    name: 'IPIP (Proto 4)',
+    badge: 'IPv4-in-IPv4',
+    desc: 'تونل خام لینوکس برای اتصال مستقیم بین دو آی‌پی استاتیک دیتاسنتری بدون NAT',
+    category: 'kernel',
+  },
+  {
+    id: 'eoip',
+    name: 'EoIP (MikroTik)',
+    badge: 'سازگار با میکروتیک',
+    desc: 'تانلینگ لایه ۲ سازگار با روتربوردهای میکروتیک',
+    category: 'kernel',
+  },
+  {
+    id: 'xfrm-ipsec',
+    name: 'XFRM IPsec ESP',
+    badge: 'شتاب سخت‌افزاری',
+    desc: 'رمزنگاری AES-NI سخت‌افزاری در بستر هسته لینوکس',
+    category: 'kernel',
+  },
+];
+
 export const NewTunnelWizard: React.FC<NewTunnelWizardProps> = ({ preset, onComplete, onCancel }) => {
   const { t } = useLanguage();
 
   // Primary form fields
   const [role, setRole] = useState<Role>('iran');
   const [tunnelMode, setTunnelMode] = useState<'direct' | 'reverse'>('reverse');
-  const [method, setMethod] = useState<Method>('udp-aead');
+  const [method, setMethod] = useState<Method>('rathole-noise');
+  const [activeCategory, setActiveCategory] = useState<'anti-dpi' | 'tcp' | 'udp' | 'kernel'>('anti-dpi');
   const [remoteIP, setRemoteIP] = useState('');
-  const [backupMethod, setBackupMethod] = useState<string>('');
+  const [backupMethod, setBackupMethod] = useState<string>('rathole-tcp');
   const [forwardPorts, setForwardPorts] = useState('');
 
   // Auto-populate from preset (e.g. from benchmark "Create Tunnel" action)
   useEffect(() => {
     if (preset) {
       if (preset.method) {
-        setMethod(preset.method as Method);
+        const m = preset.method as Method;
+        setMethod(m);
+        const match = PROTOCOL_OPTIONS.find((p) => p.id === m);
+        if (match) {
+          setActiveCategory(match.category);
+        }
       }
       if (preset.direction === 'reverse' || preset.direction === 'direct') {
         setTunnelMode(preset.direction);
@@ -56,6 +210,10 @@ export const NewTunnelWizard: React.FC<NewTunnelWizardProps> = ({ preset, onComp
 
   const handleMethodChange = (newMethod: Method) => {
     setMethod(newMethod);
+    const match = PROTOCOL_OPTIONS.find((p) => p.id === newMethod);
+    if (match) {
+      setActiveCategory(match.category);
+    }
   };
 
   // Advanced fields (optional, auto-populated by backend)
@@ -65,8 +223,6 @@ export const NewTunnelWizard: React.FC<NewTunnelWizardProps> = ({ preset, onComp
   const [subnet, setSubnet] = useState('');
   const [port, setPort] = useState('');
   const [secret, setSecret] = useState('');
-  const [iranTunnelIP, setIranTunnelIP] = useState('');
-  const [kharejTunnelIP, setKharejTunnelIP] = useState('');
   const [mtu, setMtu] = useState('');
   const [sni, setSni] = useState('');
 
@@ -89,14 +245,12 @@ export const NewTunnelWizard: React.FC<NewTunnelWizardProps> = ({ preset, onComp
 
   const handleApplyBenchmark = (benchMethod: string, benchDir: string, remoteHost: string) => {
     if (benchMethod) {
-      setMethod(benchMethod as Method);
+      handleMethodChange(benchMethod as Method);
     }
-    if (benchDir === 'reverse') {
-      setTunnelMode('reverse');
-    } else {
-      setTunnelMode('direct');
+    if (benchDir === 'reverse' || benchDir === 'direct') {
+      setTunnelMode(benchDir);
     }
-    if (remoteHost && !remoteIP) {
+    if (remoteHost) {
       setRemoteIP(remoteHost);
     }
     setShowBenchmarkModal(false);
@@ -345,12 +499,12 @@ export const NewTunnelWizard: React.FC<NewTunnelWizardProps> = ({ preset, onComp
       </div>
 
       {/* Form */}
-      <form onSubmit={handleCreateAndStart} className="p-6 space-y-5">
+      <form onSubmit={handleCreateAndStart} className="p-6 space-y-6">
         {/* Benchmark Banner */}
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 p-3.5 rounded-xl bg-gradient-to-r from-amber-500/10 via-cyan-500/5 to-slate-900 border border-amber-500/20 text-xs">
           <div className="flex items-center gap-2.5 text-amber-300">
             <Zap className="w-4 h-4 shrink-0 text-amber-400" />
-            <span className="leading-relaxed">نمی‌دانید کدام پروتکل برای سرورهای شما بالاترین سرعت و کمترین پینگ را دارد؟</span>
+            <span className="leading-relaxed">نمی‌دانید کدام پروتکل برای خطوط شما بالاترین سرعت و کمترین پینگ را دارد؟</span>
           </div>
           <button
             type="button"
@@ -395,8 +549,8 @@ export const NewTunnelWizard: React.FC<NewTunnelWizardProps> = ({ preset, onComp
               onChange={(e) => setTunnelMode(e.target.value as any)}
               className="w-full bg-[#131e36] border border-slate-700/80 rounded-xl px-3.5 py-2.5 text-xs text-slate-200 focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 transition-colors"
             >
-              <option value="direct">مستقیم (DIRECT — سرور خارج شنود می‌کند، ایران متصل می‌شود)</option>
               <option value="reverse">معکوس (REVERSE — سرور ایران شنود می‌کند، خارج متصل می‌شود - ضد فیلترینگ اینباند)</option>
+              <option value="direct">مستقیم (DIRECT — سرور خارج شنود می‌کند، ایران متصل می‌شود)</option>
             </select>
             <p className="text-[10px] text-slate-400 mt-1">
               تمام پروتکل‌ها از هر دو حالت مستقیم و معکوس پشتیبانی می‌کنند.
@@ -404,147 +558,163 @@ export const NewTunnelWizard: React.FC<NewTunnelWizardProps> = ({ preset, onComp
           </div>
         </div>
 
-        {/* Row 2: Method & Remote server IP */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div>
-            <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-              پروتکل حامل تانل (Method)
+        {/* Overhauled Categorized Protocol Selector */}
+        <div className="space-y-3 pt-1">
+          <div className="flex items-center justify-between">
+            <label className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
+              <span>پروتکل حامل تانل (Carrier Method):</span>
+              <span className="font-mono text-emerald-400 font-bold bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-500/20 text-[11px]">
+                {method}
+              </span>
             </label>
-            <select
-              value={method}
-              onChange={(e) => handleMethodChange(e.target.value as Method)}
-              className="w-full bg-[#131e36] border border-slate-700/80 rounded-xl px-3.5 py-2.5 text-xs text-slate-200 focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 transition-colors font-mono"
-            >
-              <optgroup label="حامل‌های ضد فیلتر و رمزگذاری‌شده (Anti-DPI & Encrypted)">
-                <option value="rathole-noise">rathole-noise — Rathole Noise (Noise Protocol - ضد فیلترینگ شدید با آنتروپی تصادفی) [پیشنهادی]</option>
-                <option value="rathole-tcp">rathole-tcp — Rathole TCP-Mux (مالتی‌پلکسر پرسرعت چند گیگابیتی)</option>
-                <option value="rathole-tls">rathole-tls — Rathole TLS (استتار TLS 1.3 Reality دامنه‌های معتبر)</option>
-                <option value="rathole-ws">rathole-ws — Rathole WebSocket (عبور از CDN و فایروال)</option>
-                <option value="rudp-fec">rudp-fec — RUDP-FEC / KCP (تصحیح خطای پیش‌گیرانه Reed-Solomon ضد پکت‌لاس)</option>
-                <option value="udp-aead">udp-aead — UDP AEAD (ChaCha20 + ضد فیلتر و پدینگ)</option>
-                <option value="tls-rev">tls-rev — TLS Reverse (TLS 1.3 Reality استتار ترافیک)</option>
-                <option value="ws-cdn">ws-cdn — WebSocket CDN (پشتیبانی از کلودفلر و CDN)</option>
-                <option value="ss-aead">ss-aead — Shadowsocks 2022 AEAD (رمزنگاری مدرن)</option>
-                <option value="rathole">rathole — Rathole Multiplexer (کلاسیک)</option>
-              </optgroup>
-              <optgroup label="تانل‌های لایه ۳ لینوکس (L3 Direct & Kernel)">
-                <option value="wireguard">wireguard — WireGuard (کرنل ChaCha20-Poly1305)</option>
-                <option value="6to4">6to4 — 6to4 (SIT carrier + IPIP6 inside)</option>
-                <option value="6to4-gre">6to4-gre — 6to4-GRE (SIT carrier + IP6GRE inside)</option>
-                <option value="sit">sit — SIT (IPv6-in-IPv4, proto 41)</option>
-                <option value="ipip">ipip — IPIP (IPv4-in-IPv4, proto 4)</option>
-                <option value="gre">gre — GRE (Generic Routing Encapsulation, proto 47)</option>
-                <option value="ip6gre">ip6gre — IP6GRE (GRE over IPv6)</option>
-                <option value="ipip6">ipip6 — IPIP6 (IPv4 over IPv6)</option>
-                <option value="ip6ip6">ip6ip6 — IP6IP6 (IPv6 over IPv6)</option>
-                <option value="xfrm-ipsec">xfrm-ipsec — GRE + kernel IPsec ESP (AES-GCM-256)</option>
-                <option value="fou-gre">fou-gre — FOU-GRE (GRE inside UDP)</option>
-                <option value="gue-ipip">gue-ipip — GUE-IPIP (IPIP inside GUE/UDP)</option>
-                <option value="ecmp-lanes">ecmp-lanes — ECMP-Lanes (2-8 parallel keyed GRE)</option>
-              </optgroup>
-              <optgroup label="تانل‌های لایه ۲ اترنت (L2 Direct & TAP)">
-                <option value="eoip">eoip — EoIP (MikroTik-compatible, raw GRE)</option>
-                <option value="gretap">gretap — GRETAP (Ethernet over GRE)</option>
-                <option value="ip6gretap">ip6gretap — IP6GRETAP (Ethernet over IPv6 GRE)</option>
-                <option value="vxlan">vxlan — VXLAN (Ethernet over UDP)</option>
-              </optgroup>
-            </select>
+            <span className="text-[11px] text-slate-400">یک روش را انتخاب کنید:</span>
           </div>
 
-          <div>
-            <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-              آدرس آی‌پی سرور مقابل (Remote server IP)
-            </label>
-            <div className="relative flex items-center">
-              <input
-                type="text"
-                placeholder="203.0.113.10"
-                value={remoteIP}
-                onChange={(e) => {
-                  setRemoteIP(e.target.value);
-                  if (testResult) setTestResult(null);
-                }}
-                className="w-full bg-[#131e36] border border-slate-700/80 rounded-xl px-3.5 py-2.5 text-xs text-slate-200 font-mono pr-20 focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 transition-colors"
-              />
-              <button
-                type="button"
-                onClick={handleTestConnection}
-                disabled={testingConn}
-                className="absolute left-1.5 rtl:left-1.5 rtl:right-auto px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg text-[11px] font-medium transition-colors border border-slate-700 flex items-center gap-1 disabled:opacity-50"
-                title="تست پینگ و اتصال به سرور مقابل"
-              >
-                {testingConn ? (
-                  <RefreshCw className="w-3 h-3 animate-spin text-emerald-400" />
-                ) : (
-                  <Activity className="w-3 h-3 text-cyan-400" />
-                )}
-                <span>{testingConn ? 'در حال تست...' : 'تست اتصال'}</span>
-              </button>
-            </div>
+          {/* Category Tabs */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 p-1 bg-black/40 rounded-xl border border-slate-800">
+            <button
+              type="button"
+              onClick={() => setActiveCategory('anti-dpi')}
+              className={`py-2 px-2.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
+                activeCategory === 'anti-dpi'
+                  ? 'bg-emerald-600 text-white shadow-md shadow-emerald-900/30'
+                  : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
+              }`}
+            >
+              <ShieldCheck className="w-3.5 h-3.5" />
+              <span>🛡️ ضد DPI</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveCategory('tcp')}
+              className={`py-2 px-2.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
+                activeCategory === 'tcp'
+                  ? 'bg-cyan-600 text-white shadow-md shadow-cyan-900/30'
+                  : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
+              }`}
+            >
+              <Zap className="w-3.5 h-3.5" />
+              <span>⚡ سرعت TCP</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveCategory('udp')}
+              className={`py-2 px-2.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
+                activeCategory === 'udp'
+                  ? 'bg-amber-600 text-white shadow-md shadow-amber-900/30'
+                  : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
+              }`}
+            >
+              <Activity className="w-3.5 h-3.5" />
+              <span>🎮 گیمینگ UDP</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveCategory('kernel')}
+              className={`py-2 px-2.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
+                activeCategory === 'kernel'
+                  ? 'bg-indigo-600 text-white shadow-md shadow-indigo-900/30'
+                  : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
+              }`}
+            >
+              <Layers className="w-3.5 h-3.5" />
+              <span>🏢 کرنل L3/L2</span>
+            </button>
+          </div>
 
-            {/* Test connection badge */}
-            {testResult && (
-              <div
-                className={`mt-1.5 text-[11px] px-2.5 py-1 rounded-lg flex items-center gap-1.5 ${
-                  testResult.success
-                    ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
-                    : 'bg-rose-500/10 text-rose-400 border border-rose-500/20'
-                }`}
-              >
-                {testResult.success ? (
-                  <>
-                    <CheckCircle2 className="w-3 h-3" />
-                    <span>اتصال برقرار است (تاخیر: {testResult.latency} میلی‌ثانیه)</span>
-                  </>
-                ) : (
-                  <>
-                    <AlertCircle className="w-3 h-3" />
-                    <span>{testResult.error}</span>
-                  </>
-                )}
-              </div>
-            )}
+          {/* Cards Grid */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-64 overflow-y-auto p-1 rounded-xl bg-slate-900/40 border border-slate-800/60">
+            {PROTOCOL_OPTIONS.filter((opt) => opt.category === activeCategory).map((opt) => {
+              const selected = method === opt.id;
+              return (
+                <div
+                  key={opt.id}
+                  onClick={() => handleMethodChange(opt.id)}
+                  className={`p-3 rounded-xl border text-right cursor-pointer transition-all ${
+                    selected
+                      ? 'bg-emerald-950/30 border-emerald-500 shadow-md shadow-emerald-900/20 ring-1 ring-emerald-500/50'
+                      : 'bg-[#131e36]/70 border-slate-800/80 hover:border-slate-700 hover:bg-[#131e36]'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <div className="flex items-center gap-2 font-bold text-xs text-slate-100">
+                      {selected ? (
+                        <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                      ) : (
+                        <div className="w-4 h-4 rounded-full border border-slate-600 shrink-0" />
+                      )}
+                      <span>{opt.name}</span>
+                    </div>
+                    <span className="text-[10px] font-medium px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 shrink-0">
+                      {opt.badge}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-400 leading-relaxed pr-6">
+                    {opt.desc}
+                  </p>
+                </div>
+              );
+            })}
           </div>
         </div>
 
-        {/* Row 3: Backup method (failover) */}
+        {/* Row: Remote server IP */}
         <div>
           <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-            پروتکل جایگزین در صورت قطعی (Backup Failover)
+            آدرس آی‌پی سرور مقابل (Remote server IP)
           </label>
-          <select
-            value={backupMethod}
-            onChange={(e) => setBackupMethod(e.target.value)}
-            className="w-full bg-[#131e36] border border-slate-700/80 rounded-xl px-3.5 py-2.5 text-xs text-slate-200 focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 transition-colors font-mono"
-          >
-            <option value="">هیچ‌کدام (None)</option>
-            <optgroup label="حامل‌های ضد فیلتر و رمزگذاری‌شده (Anti-DPI & Encrypted)">
-              <option value="rathole-noise">rathole-noise — Rathole Noise (Noise Protocol)</option>
-              <option value="rathole-tcp">rathole-tcp — Rathole TCP-Mux</option>
-              <option value="rathole-tls">rathole-tls — Rathole TLS</option>
-              <option value="rathole-ws">rathole-ws — Rathole WebSocket</option>
-              <option value="rudp-fec">rudp-fec — RUDP-FEC / KCP</option>
-              <option value="udp-aead">udp-aead — UDP AEAD (ChaCha20-Poly1305)</option>
-              <option value="tls-rev">tls-rev — TLS Reverse (TLS 1.3 Reality)</option>
-              <option value="ws-cdn">ws-cdn — WebSocket CDN (Cloudflare)</option>
-              <option value="ss-aead">ss-aead — Shadowsocks 2022 AEAD</option>
-              <option value="rathole">rathole — Rathole Multiplexer</option>
-            </optgroup>
-            <optgroup label="تانل‌های لایه ۳ و ۲ (L3/L2 Direct & Kernel)">
-              <option value="wireguard">wireguard — WireGuard (kernel)</option>
-              <option value="6to4">6to4 — 6to4</option>
-              <option value="gre">gre — GRE (proto 47)</option>
-              <option value="ipip">ipip — IPIP (proto 4)</option>
-              <option value="vxlan">vxlan — VXLAN (L2)</option>
-              <option value="eoip">eoip — EoIP (MikroTik)</option>
-            </optgroup>
-          </select>
-          <p className="text-[11px] text-slate-400 mt-1 leading-relaxed">
-            در صورت اختلال یا قطع ترافیک حامل اصلی، سرورها ظرف ۱ دقیقه به این روش سوئیچ کرده و ساعتی یکبار بازگشت را تست می‌کنند.
-          </p>
+          <div className="relative flex items-center">
+            <input
+              type="text"
+              placeholder="مثال: 91.107.252.220 یا 194.26.64.89"
+              value={remoteIP}
+              onChange={(e) => {
+                setRemoteIP(e.target.value);
+                if (testResult) setTestResult(null);
+              }}
+              className="w-full bg-[#131e36] border border-slate-700/80 rounded-xl px-3.5 py-2.5 text-xs text-slate-200 font-mono pr-20 focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 transition-colors"
+            />
+            <button
+              type="button"
+              onClick={handleTestConnection}
+              disabled={testingConn}
+              className="absolute left-1.5 rtl:left-1.5 rtl:right-auto px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg text-[11px] font-medium transition-colors border border-slate-700 flex items-center gap-1 disabled:opacity-50"
+              title="تست پینگ و اتصال به سرور مقابل"
+            >
+              {testingConn ? (
+                <RefreshCw className="w-3 h-3 animate-spin text-emerald-400" />
+              ) : (
+                <Activity className="w-3 h-3 text-cyan-400" />
+              )}
+              <span>{testingConn ? 'در حال تست...' : 'تست اتصال'}</span>
+            </button>
+          </div>
+
+          {/* Test connection badge */}
+          {testResult && (
+            <div
+              className={`mt-1.5 text-[11px] px-2.5 py-1 rounded-lg flex items-center gap-1.5 ${
+                testResult.success
+                  ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
+                  : 'bg-rose-500/10 text-rose-400 border border-rose-500/20'
+              }`}
+            >
+              {testResult.success ? (
+                <>
+                  <CheckCircle2 className="w-3 h-3" />
+                  <span>اتصال برقرار است (تاخیر: {testResult.latency} میلی‌ثانیه)</span>
+                </>
+              ) : (
+                <>
+                  <AlertCircle className="w-3 h-3" />
+                  <span>{testResult.error}</span>
+                </>
+              )}
+            </div>
+          )}
         </div>
 
-        {/* Row 4: Forward ports */}
+        {/* Row: Forward ports */}
         <div>
           <label className="block text-xs font-semibold text-slate-300 mb-1.5">
             پورت‌های فوروارد به سرور خارج (Forward ports to kharej)
@@ -561,7 +731,7 @@ export const NewTunnelWizard: React.FC<NewTunnelWizardProps> = ({ preset, onComp
           </p>
         </div>
 
-        {/* Row 5: Collapsible Advanced accordion */}
+        {/* Collapsible Advanced Settings Accordion */}
         <div className="pt-1">
           <button
             type="button"
@@ -573,11 +743,34 @@ export const NewTunnelWizard: React.FC<NewTunnelWizardProps> = ({ preset, onComp
             ) : (
               <ChevronRight className="w-4 h-4 text-slate-400 rtl:rotate-180" />
             )}
-            <span>تنظیمات پیشرفته (فیلدهای خالی به صورت هوشمند و خودکار مقداردهی می‌شوند)</span>
+            <span>تنظیمات پیشرفته و پروتکل جایگزین (Failover)</span>
           </button>
 
           {advancedOpen && (
             <div className="mt-3.5 p-4 rounded-xl bg-slate-900/60 border border-slate-800 space-y-4">
+              {/* Backup failover */}
+              <div>
+                <label className="block text-xs font-medium text-slate-300 mb-1">
+                  پروتکل جایگزین در صورت قطعی (Backup Failover):
+                </label>
+                <select
+                  value={backupMethod}
+                  onChange={(e) => setBackupMethod(e.target.value)}
+                  className="w-full bg-[#131e36] border border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-emerald-500"
+                >
+                  <option value="">هیچ‌کدام (None)</option>
+                  <option value="rathole-noise">Rathole Noise Protocol (ضد DPI)</option>
+                  <option value="rathole-tcp">Rathole TCP-Mux (حداکثر سرعت)</option>
+                  <option value="rathole-tls">Rathole TLS Reality (استتار وب)</option>
+                  <option value="udp-aead">UDP-AEAD (پینگ پایین)</option>
+                  <option value="rudp-fec">RUDP-FEC (ضد پکت‌لاس)</option>
+                  <option value="wireguard">WireGuard (کرنل لینوکس)</option>
+                </select>
+                <p className="text-[10px] text-slate-500 mt-1">
+                  در صورت قطعی ترافیک روش اصلی، سرورها ظرف ۱ دقیقه به این روش سوییچ می‌کنند.
+                </p>
+              </div>
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-medium text-slate-400 mb-1">
@@ -643,43 +836,11 @@ export const NewTunnelWizard: React.FC<NewTunnelWizardProps> = ({ preset, onComp
                   onChange={(e) => setSecret(e.target.value)}
                   className="w-full bg-[#131e36] border border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-200 font-mono focus:outline-none focus:border-emerald-500"
                 />
-                <p className="text-[10px] text-slate-500 mt-1">
-                  می‌توانید خالی بگذارید یا هر رمز عبور دلخواه وارد کنید.
-                </p>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-medium text-slate-400 mb-1">
-                    سایز بسته (MTU)
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="پیش‌فرض: 1420"
-                    value={mtu}
-                    onChange={(e) => setMtu(e.target.value)}
-                    className="w-full bg-[#131e36] border border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-200 font-mono focus:outline-none focus:border-emerald-500"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-medium text-slate-400 mb-1">
-                    دامنه استتار SNI (برای TLS/WS)
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="speedtest.net"
-                    value={sni}
-                    onChange={(e) => setSni(e.target.value)}
-                    className="w-full bg-[#131e36] border border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-200 font-mono focus:outline-none focus:border-emerald-500"
-                  />
-                </div>
               </div>
             </div>
           )}
         </div>
 
-        {/* Error Alert */}
         {error && (
           <div className="p-3 bg-rose-500/10 border border-rose-500/20 rounded-xl text-xs text-rose-400 flex items-center gap-2">
             <AlertCircle className="w-4 h-4 shrink-0" />
@@ -687,44 +848,38 @@ export const NewTunnelWizard: React.FC<NewTunnelWizardProps> = ({ preset, onComp
           </div>
         )}
 
-        {/* Footer Buttons */}
-        <div className="pt-3 border-t border-slate-800/80 flex items-center justify-end gap-3">
+        {/* Action buttons */}
+        <div className="flex items-center justify-between pt-2 border-t border-slate-800/80">
           <button
             type="button"
             onClick={onCancel}
-            className="px-4 py-2 text-xs font-medium text-slate-300 hover:text-white rounded-xl border border-slate-700 hover:bg-slate-800/60 transition-colors"
+            className="px-5 py-2.5 rounded-xl border border-slate-700 hover:bg-slate-800 text-slate-300 text-xs font-semibold transition-colors"
           >
             انصراف
           </button>
+
           <button
             type="submit"
             disabled={loading}
-            className="px-6 py-2.5 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-500 border border-emerald-500/40 rounded-xl shadow-lg shadow-emerald-900/30 transition-all flex items-center gap-2 disabled:opacity-50"
+            className="px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-2 transition-all shadow-lg shadow-emerald-900/30 disabled:opacity-50"
           >
-            {loading && <RefreshCw className="w-3.5 h-3.5 animate-spin" />}
-            <span>ایجاد و راه‌اندازی تانل</span>
+            {loading ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
+            <span>{loading ? 'در حال ایجاد تانل...' : 'ایجاد و راه‌اندازی تانل'}</span>
           </button>
         </div>
       </form>
 
       {/* Benchmark Modal */}
       {showBenchmarkModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in overflow-y-auto">
-          <div className="bg-[#090d16] border border-slate-700/80 rounded-2xl max-w-4xl w-full p-6 shadow-2xl space-y-4 my-8 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-800 sticky top-0 bg-[#090d16] z-10">
-              <div className="flex items-center gap-2 text-amber-400">
-                <Zap className="w-5 h-5" />
-                <h3 className="text-base font-bold text-slate-100">سنجش و تست هماهنگ پروتکل‌ها (Benchmark)</h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowBenchmarkModal(false)}
-                className="text-slate-400 hover:text-white p-1 rounded-lg hover:bg-slate-800 transition-colors"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-[#0f172a] border border-slate-800 rounded-2xl max-w-4xl w-full max-h-[90vh] overflow-y-auto shadow-2xl p-6 relative">
+            <button
+              type="button"
+              onClick={() => setShowBenchmarkModal(false)}
+              className="absolute top-4 left-4 p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
+            >
+              <X className="w-5 h-5" />
+            </button>
             <BenchmarkTester onSelectForTunnel={handleApplyBenchmark} />
           </div>
         </div>

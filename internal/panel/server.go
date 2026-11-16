@@ -167,6 +167,7 @@ func (s *Server) setupRoutes() {
 			pr.Get("/api/tunnels/{id}", s.handleGetTunnel)
 			pr.Put("/api/tunnels/{id}", s.handleUpdateTunnel)
 			pr.Delete("/api/tunnels/{id}", s.handleDeleteTunnel)
+			pr.Post("/api/tunnels/{id}/restart", s.handleRestartTunnel)
 			pr.Get("/api/tunnels/{id}/pair", s.handleGetTunnelPairLink)
 
 			// Forwards
@@ -941,6 +942,44 @@ func (s *Server) handleDeleteTunnel(w http.ResponseWriter, r *http.Request) {
 		Message: fmt.Sprintf("تانل شناسه %d از سیستم حذف شد", id),
 	})
 	s.writeJSON(w, http.StatusOK, map[string]string{"message": "tunnel deleted"})
+}
+
+func (s *Server) handleRestartTunnel(w http.ResponseWriter, r *http.Request) {
+	idStr := chi.URLParam(r, "id")
+	id, err := strconv.ParseInt(idStr, 10, 64)
+	if err != nil {
+		s.writeError(w, http.StatusBadRequest, "invalid tunnel id")
+		return
+	}
+	tun, err := s.store.GetTunnel(r.Context(), id)
+	if err != nil {
+		s.writeError(w, http.StatusNotFound, "tunnel not found")
+		return
+	}
+
+	unitName := fmt.Sprintf("zeroban-engine@%s.service", tun.Name)
+	_, _ = sysutil.Run(r.Context(), 5*time.Second, "systemctl", "restart", unitName)
+
+	forwards, _ := s.store.ListForwardsByTunnel(r.Context(), tun.ID)
+	fwdCfg, pErr := forward.ParseConfig(tun.Name, tun.Role, tun.Subnet, forwards)
+	if pErr == nil {
+		fwdCfg.Port = tun.EffectivePort()
+		_ = s.fwdMgr.Apply(r.Context(), fwdCfg)
+	}
+
+	s.logger.Info("tunnel restarted by user", slog.Int64("id", id), slog.String("name", tun.Name))
+	_ = s.store.AddEvent(r.Context(), &config.Event{
+		TunnelID: id,
+		Level:    config.LevelInfo,
+		Kind:     "tunnel",
+		Message:  fmt.Sprintf("سرویس موتور تانل %s مجدداً راه‌اندازی (Restart) شد", tun.Name),
+	})
+
+	s.writeJSON(w, http.StatusOK, map[string]interface{}{
+		"status":  "restarted",
+		"name":    tun.Name,
+		"message": fmt.Sprintf("سرویس تانل %s ری‌استارت شد", tun.Name),
+	})
 }
 
 func (s *Server) handleGetTunnelPairLink(w http.ResponseWriter, r *http.Request) {
