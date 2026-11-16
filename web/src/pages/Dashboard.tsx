@@ -93,65 +93,65 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectTunnel, onNavigate
       {/* Metric Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {/* Active Tunnels */}
-        <div className="bg-[#0f172a] border border-slate-800 p-5 rounded-2xl flex items-center justify-between shadow-lg">
+        <div className="bg-white dark:bg-[#0f172a] border border-slate-200 dark:border-slate-800 p-5 rounded-2xl flex items-center justify-between shadow-sm dark:shadow-lg transition-colors">
           <div>
-            <p className="text-xs font-medium text-slate-400">{t.activeTunnels}</p>
-            <h3 className="text-2xl font-bold text-slate-100 mt-1">
-              {activeCount} <span className="text-sm font-normal text-slate-500">/ {safeTunnels.length}</span>
+            <p className="text-xs font-medium text-slate-500 dark:text-slate-400">{t.activeTunnels}</p>
+            <h3 className="text-2xl font-bold text-slate-900 dark:text-slate-100 mt-1">
+              {activeCount} <span className="text-sm font-normal text-slate-400 dark:text-slate-500">/ {safeTunnels.length}</span>
             </h3>
           </div>
-          <div className="w-12 h-12 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400 shadow-inner">
+          <div className="w-12 h-12 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-500 dark:text-emerald-400 shadow-inner">
             <Network className="w-6 h-6" />
           </div>
         </div>
 
         {/* Healthy Tunnels */}
-        <div className="bg-[#0f172a] border border-slate-800 p-5 rounded-2xl flex items-center justify-between shadow-lg">
+        <div className="bg-white dark:bg-[#0f172a] border border-slate-200 dark:border-slate-800 p-5 rounded-2xl flex items-center justify-between shadow-sm dark:shadow-lg transition-colors">
           <div>
-            <p className="text-xs font-medium text-slate-400">{t.healthyTunnels}</p>
-            <h3 className="text-2xl font-bold text-emerald-400 mt-1">
-              {healthyCount} <span className="text-sm font-normal text-slate-500">سالم</span>
+            <p className="text-xs font-medium text-slate-500 dark:text-slate-400">{t.healthyTunnels}</p>
+            <h3 className="text-2xl font-bold text-emerald-600 dark:text-emerald-400 mt-1">
+              {healthyCount} <span className="text-sm font-normal text-slate-400 dark:text-slate-500">سالم</span>
             </h3>
           </div>
-          <div className="w-12 h-12 rounded-xl bg-cyan-500/10 border border-cyan-500/20 flex items-center justify-center text-cyan-400 shadow-inner">
+          <div className="w-12 h-12 rounded-xl bg-cyan-500/10 border border-cyan-500/20 flex items-center justify-center text-cyan-500 dark:text-cyan-400 shadow-inner">
             <ShieldCheck className="w-6 h-6" />
           </div>
         </div>
 
         {/* Forwards */}
-        <div className="bg-[#0f172a] border border-slate-800 p-5 rounded-2xl flex items-center justify-between shadow-lg">
+        <div className="bg-white dark:bg-[#0f172a] border border-slate-200 dark:border-slate-800 p-5 rounded-2xl flex items-center justify-between shadow-sm dark:shadow-lg transition-colors">
           <div>
-            <p className="text-xs font-medium text-slate-400">{t.forwards}</p>
-            <h3 className="text-2xl font-bold text-slate-100 mt-1">
-              {safeForwards.length} <span className="text-sm font-normal text-slate-500">رول فعال</span>
+            <p className="text-xs font-medium text-slate-500 dark:text-slate-400">{t.forwards}</p>
+            <h3 className="text-2xl font-bold text-slate-900 dark:text-slate-100 mt-1">
+              {safeForwards.length} <span className="text-sm font-normal text-slate-400 dark:text-slate-500">رول فعال</span>
             </h3>
           </div>
-          <div className="w-12 h-12 rounded-xl bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-center text-indigo-400 shadow-inner">
+          <div className="w-12 h-12 rounded-xl bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-center text-indigo-500 dark:text-indigo-400 shadow-inner">
             <ArrowLeftRight className="w-6 h-6" />
           </div>
         </div>
 
         {/* System Status */}
-        <div className="bg-[#0f172a] border border-slate-800 p-5 rounded-2xl flex items-center justify-between shadow-lg">
+        <div className="bg-white dark:bg-[#0f172a] border border-slate-200 dark:border-slate-800 p-5 rounded-2xl flex items-center justify-between shadow-sm dark:shadow-lg transition-colors">
           <div>
-            <p className="text-xs font-medium text-slate-400">{t.systemStatus}</p>
-            <h3 className="text-2xl font-bold text-emerald-400 mt-1">{t.operational}</h3>
+            <p className="text-xs font-medium text-slate-500 dark:text-slate-400">{t.systemStatus}</p>
+            <h3 className="text-2xl font-bold text-emerald-600 dark:text-emerald-400 mt-1">{t.operational}</h3>
           </div>
-          <div className="w-12 h-12 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400 shadow-inner">
+          <div className="w-12 h-12 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-500 dark:text-emerald-400 shadow-inner">
             <Activity className="w-6 h-6" />
           </div>
         </div>
       </div>
 
       {/* Tunnel Connection Pipeline / Route Status (Clean & Clear) */}
-      <div className="bg-[#0f172a] border border-slate-800 rounded-2xl p-6 shadow-xl space-y-5">
-        <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-800">
+      <div className="bg-white dark:bg-[#0f172a] border border-slate-200 dark:border-slate-800 rounded-2xl p-6 shadow-sm dark:shadow-xl space-y-5 transition-colors">
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-200 dark:border-slate-800">
           <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400">
+            <div className="w-9 h-9 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-500 dark:text-emerald-400">
               <Radio className="w-5 h-5 animate-pulse" />
             </div>
             <div>
-              <h3 className="text-base font-bold text-slate-100 flex items-center gap-2">
+              <h3 className="text-base font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
                 <span>مسیر ارتباطی تانل (Tunnel Pipeline)</span>
                 {currentTunnel && (
                   <span className={`text-[11px] px-2.5 py-0.5 rounded-full border font-mono font-semibold ${badge.color}`}>
@@ -159,7 +159,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectTunnel, onNavigate
                   </span>
                 )}
               </h3>
-              <p className="text-xs text-slate-400 mt-0.5">
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                 نمای شماتیک و وضعیت اتصال رمزنگاری‌شده بین سرور ایران و سرور خارج
               </p>
             </div>
@@ -167,7 +167,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectTunnel, onNavigate
 
           {/* If multiple tunnels, switcher pills */}
           {safeTunnels.length > 1 && (
-            <div className="flex items-center gap-1.5 p-1 bg-slate-900 rounded-xl border border-slate-800">
+            <div className="flex items-center gap-1.5 p-1 bg-slate-100 dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800">
               {safeTunnels.map((tItem) => (
                 <button
                   key={tItem.id}
@@ -175,7 +175,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectTunnel, onNavigate
                   className={`px-3 py-1 text-xs rounded-lg font-mono transition-colors ${
                     selectedTunnelId === tItem.id
                       ? 'bg-emerald-600 text-white font-bold'
-                      : 'text-slate-400 hover:text-white'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                   }`}
                 >
                   {tItem.name}
@@ -189,61 +189,61 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectTunnel, onNavigate
         {currentTunnel ? (
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-center pt-1">
             {/* Iran Node */}
-            <div className="bg-slate-900/80 border border-slate-800 rounded-xl p-4 space-y-2">
+            <div className="bg-slate-50 dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-2">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-emerald-400 flex items-center gap-1.5">
+                <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5">
                   <Server className="w-4 h-4" />
                   <span>سرور ایران (ورودی)</span>
                 </span>
-                <span className="text-[10px] px-2 py-0.5 bg-emerald-500/10 text-emerald-400 rounded-full border border-emerald-500/20">
+                <span className="text-[10px] px-2 py-0.5 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 rounded-full border border-emerald-500/20">
                   {currentTunnel.role === 'iran' ? 'این سرور' : 'سرور مقابل'}
                 </span>
               </div>
-              <div className="text-xs font-mono text-slate-200">
+              <div className="text-xs font-mono text-slate-800 dark:text-slate-200">
                 {currentTunnel.iran_addr || '127.0.0.1'} : {currentTunnel.port}
               </div>
-              <div className="text-[11px] text-slate-400">
-                ساب‌نت: <span className="font-mono text-slate-300">{currentTunnel.subnet}</span>
+              <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                ساب‌نت: <span className="font-mono text-slate-700 dark:text-slate-300">{currentTunnel.subnet}</span>
               </div>
             </div>
 
             {/* Encrypted Carrier Bridge */}
             <div className="flex flex-col items-center justify-center p-3 text-center space-y-2">
-              <div className="flex items-center gap-2 text-xs font-semibold text-slate-300">
-                <ArrowLeftRight className="w-4 h-4 text-emerald-400" />
+              <div className="flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-300">
+                <ArrowLeftRight className="w-4 h-4 text-emerald-500" />
                 <span>حامل ضد فیلتر {currentTunnel.method}</span>
               </div>
-              <div className="w-full bg-slate-800/80 h-1.5 rounded-full overflow-hidden relative">
+              <div className="w-full bg-slate-200 dark:bg-slate-800/80 h-1.5 rounded-full overflow-hidden relative">
                 <div className="bg-gradient-to-r from-emerald-500 via-cyan-400 to-emerald-500 h-full w-full animate-pulse" />
               </div>
-              <div className="text-[11px] text-slate-400 flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
+              <div className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-ping" />
                 <span>رمزنگاری ChaCha20 / Poly1305 فعال</span>
               </div>
             </div>
 
             {/* Kharej Node */}
-            <div className="bg-slate-900/80 border border-slate-800 rounded-xl p-4 space-y-2">
+            <div className="bg-slate-50 dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-2">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-cyan-400 flex items-center gap-1.5">
+                <span className="text-xs font-bold text-cyan-600 dark:text-cyan-400 flex items-center gap-1.5">
                   <Globe className="w-4 h-4" />
                   <span>سرور خارج (اینترنت آزاد)</span>
                 </span>
-                <span className="text-[10px] px-2 py-0.5 bg-cyan-500/10 text-cyan-400 rounded-full border border-cyan-500/20">
+                <span className="text-[10px] px-2 py-0.5 bg-cyan-500/10 text-cyan-600 dark:text-cyan-400 rounded-full border border-cyan-500/20">
                   {currentTunnel.role === 'kharej' ? 'این سرور' : 'سرور مقابل'}
                 </span>
               </div>
-              <div className="text-xs font-mono text-slate-200">
+              <div className="text-xs font-mono text-slate-800 dark:text-slate-200">
                 پورت‌های فوروارد: {currentForwards.length > 0 ? currentForwards.map((f) => f.public_port).join(', ') : 'بدون پورت فوروارد'}
               </div>
-              <div className="text-[11px] text-slate-400">
-                MTU تانل: <span className="font-mono text-slate-300">{currentTunnel.mtu || 1420}</span>
+              <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                MTU تانل: <span className="font-mono text-slate-700 dark:text-slate-300">{currentTunnel.mtu || 1420}</span>
               </div>
             </div>
           </div>
         ) : (
-          <div className="text-center py-8 space-y-3 bg-slate-900/40 rounded-xl border border-dashed border-slate-800">
-            <p className="text-xs text-slate-400">
+          <div className="text-center py-8 space-y-3 bg-slate-50 dark:bg-slate-900/40 rounded-xl border border-dashed border-slate-200 dark:border-slate-800">
+            <p className="text-xs text-slate-500 dark:text-slate-400">
               هنوز تانلی تعریف نشده است. می‌توانید با ساخت اولین تانل، وضعیت شبکه را مشاهده کنید.
             </p>
             <div className="flex items-center justify-center gap-3">
@@ -263,56 +263,56 @@ export const Dashboard: React.FC<DashboardProps> = ({ onSelectTunnel, onNavigate
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
         <div
           onClick={() => onNavigate('tunnels')}
-          className="bg-[#0f172a] hover:bg-[#131e36] border border-slate-800 hover:border-slate-700 p-5 rounded-2xl cursor-pointer transition-all shadow-lg group flex items-center justify-between"
+          className="bg-white hover:bg-slate-50 dark:bg-[#0f172a] dark:hover:bg-[#131e36] border border-slate-200 hover:border-slate-300 dark:border-slate-800 dark:hover:border-slate-700 p-5 rounded-2xl cursor-pointer transition-all shadow-sm dark:shadow-lg group flex items-center justify-between"
         >
           <div className="flex items-center gap-3.5">
-            <div className="w-10 h-10 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400 group-hover:scale-105 transition-transform">
+            <div className="w-10 h-10 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-500 dark:text-emerald-400 group-hover:scale-105 transition-transform">
               <Network className="w-5 h-5" />
             </div>
             <div>
-              <h4 className="text-sm font-bold text-slate-200 group-hover:text-emerald-400 transition-colors">
+              <h4 className="text-sm font-bold text-slate-800 dark:text-slate-200 group-hover:text-emerald-600 dark:group-hover:text-emerald-400 transition-colors">
                 مدیریت تانل‌ها
               </h4>
-              <p className="text-xs text-slate-400 mt-0.5">افزودن تانل جدید یا اتصال با لینک zb://</p>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">افزودن تانل جدید یا اتصال با لینک zb://</p>
             </div>
           </div>
-          <ChevronRight className="w-4 h-4 text-slate-500 group-hover:text-emerald-400 rtl:rotate-180 transition-colors" />
+          <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-emerald-500 rtl:rotate-180 transition-colors" />
         </div>
 
         <div
           onClick={() => onNavigate('forwards')}
-          className="bg-[#0f172a] hover:bg-[#131e36] border border-slate-800 hover:border-slate-700 p-5 rounded-2xl cursor-pointer transition-all shadow-lg group flex items-center justify-between"
+          className="bg-white hover:bg-slate-50 dark:bg-[#0f172a] dark:hover:bg-[#131e36] border border-slate-200 hover:border-slate-300 dark:border-slate-800 dark:hover:border-slate-700 p-5 rounded-2xl cursor-pointer transition-all shadow-sm dark:shadow-lg group flex items-center justify-between"
         >
           <div className="flex items-center gap-3.5">
-            <div className="w-10 h-10 rounded-xl bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-center text-indigo-400 group-hover:scale-105 transition-transform">
+            <div className="w-10 h-10 rounded-xl bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-center text-indigo-500 dark:text-indigo-400 group-hover:scale-105 transition-transform">
               <ArrowLeftRight className="w-5 h-5" />
             </div>
             <div>
-              <h4 className="text-sm font-bold text-slate-200 group-hover:text-indigo-400 transition-colors">
+              <h4 className="text-sm font-bold text-slate-800 dark:text-slate-200 group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-colors">
                 فوروارد پورت‌ها
               </h4>
-              <p className="text-xs text-slate-400 mt-0.5">تنظیم و هدایت ترافیک پورت‌ها به سرور خارج</p>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">تنظیم و هدایت ترافیک پورت‌ها به سرور خارج</p>
             </div>
           </div>
-          <ChevronRight className="w-4 h-4 text-slate-500 group-hover:text-indigo-400 rtl:rotate-180 transition-colors" />
+          <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-indigo-500 rtl:rotate-180 transition-colors" />
         </div>
 
         <div
           onClick={() => onNavigate('diagnostics')}
-          className="bg-[#0f172a] hover:bg-[#131e36] border border-slate-800 hover:border-slate-700 p-5 rounded-2xl cursor-pointer transition-all shadow-lg group flex items-center justify-between"
+          className="bg-white hover:bg-slate-50 dark:bg-[#0f172a] dark:hover:bg-[#131e36] border border-slate-200 hover:border-slate-300 dark:border-slate-800 dark:hover:border-slate-700 p-5 rounded-2xl cursor-pointer transition-all shadow-sm dark:shadow-lg group flex items-center justify-between"
         >
           <div className="flex items-center gap-3.5">
-            <div className="w-10 h-10 rounded-xl bg-cyan-500/10 border border-cyan-500/20 flex items-center justify-center text-cyan-400 group-hover:scale-105 transition-transform">
+            <div className="w-10 h-10 rounded-xl bg-cyan-500/10 border border-cyan-500/20 flex items-center justify-center text-cyan-500 dark:text-cyan-400 group-hover:scale-105 transition-transform">
               <Activity className="w-5 h-5" />
             </div>
             <div>
-              <h4 className="text-sm font-bold text-slate-200 group-hover:text-cyan-400 transition-colors">
+              <h4 className="text-sm font-bold text-slate-800 dark:text-slate-200 group-hover:text-cyan-600 dark:group-hover:text-cyan-400 transition-colors">
                 تست و عیب‌یابی
               </h4>
-              <p className="text-xs text-slate-400 mt-0.5">ردیابی مسیر، پینگ، تست PMTU و فیلترینگ</p>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">ردیابی مسیر، پینگ، تست PMTU و فیلترینگ</p>
             </div>
           </div>
-          <ChevronRight className="w-4 h-4 text-slate-500 group-hover:text-cyan-400 rtl:rotate-180 transition-colors" />
+          <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-cyan-500 rtl:rotate-180 transition-colors" />
         </div>
       </div>
 

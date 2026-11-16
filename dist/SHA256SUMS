@@ -1,12 +1,2 @@
-e19947d7c55ff6d0fceab4a5adf846412effb76fe72e00af8ed8a6e4abdd5581  zeroban-1.0.4-amd64.tar.gz
-86c4d4ef9e6153874deac1257a42078157895455c3d1d4032a69ba0fc0a77df6  zeroban-1.0.4-arm64.tar.gz
-985ecbd7e43d39f3f06a136d01b6fa15b30d6113a7f247285b02bba5d8d7bf0b  zeroban-1.0.5-amd64.tar.gz
-c325bf703bcc278de4e9bbc27fb29c268f4f39f2915a9673d486139c0e14bd0e  zeroban-1.0.5-arm64.tar.gz
-aebf3bea0e02fe005596be4cb19e94dd4427214cad68e9f15936c67f929b22a0  zeroban-1.0.6-amd64.tar.gz
-6f8139dacd0d7b4be059d0a26a3aa38a6cd35cadfd7efb2b015371caac47175d  zeroban-1.0.6-arm64.tar.gz
-99cf582bf3518c0c39c4eb08aa3bdb2d6121f2678d0ca6f885fd91adbe3a3c3d  zeroban-1.0.7-amd64.tar.gz
-3d3631f51a841a1b5f1e9d1aca030862d5f266d4c3fa1d811697a80d5f3de514  zeroban-1.0.7-arm64.tar.gz
-141c55d169e323e8a9a936a1018fb2281b54feb6a01a066185d40e941c5ccca8  zeroban-1.0.8-amd64.tar.gz
-c76dafe8346db41afca246956612a87db1b5b8c1f0be8c7c014e355a96ba23f0  zeroban-1.0.8-arm64.tar.gz
-5c3cea21296c8ba5b52e689bc79773f5aedc9b60ccbfa1d86dbb6b0abb586986  zeroban-linux-amd64
-408f701d9f27febf139e5c8df18d2c2d8ae148d674dcdcbb8fdb13f1d88b4151  zeroban-linux-arm64
+54b989b1516aa799af00c5563a23bbcc77c3240ab40acd3c8ab6b6f47c20ff03  zeroban-linux-amd64
+b83883705a04f50b152fe8ad7c38db3df5d4ae55691ab9a26dfb1a73d00b1db9  zeroban-linux-arm64

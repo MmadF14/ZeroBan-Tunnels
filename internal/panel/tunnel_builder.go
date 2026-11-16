@@ -23,6 +23,7 @@ type TunnelInput struct {
 	Method       config.Method   `json:"method"`
 	IranAddr     string          `json:"iran_addr"`
 	RemoteIP     string          `json:"remote_ip"`
+	ActiveAddr   string          `json:"active_addr"`
 	Port         int             `json:"port"`
 	Secret       json.RawMessage `json:"secret"`
 	SNI          string          `json:"sni"`

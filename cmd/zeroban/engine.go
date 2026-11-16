@@ -147,11 +147,15 @@ func runEngine(name string) error {
 
 	var c carrier.Carrier
 	switch t.EffectiveMethod() {
-	case config.MethodUDPAEAD, config.MethodRUDPFEC, config.MethodKCPFEC, config.MethodGOSTQUIC:
+	case config.MethodUDPAEAD, config.MethodRUDPFEC, config.MethodKCPFEC, config.MethodGOSTQUIC, config.MethodPacket, config.MethodBackPack:
+		profile := t.Profile
+		if (t.EffectiveMethod() == config.MethodPacket || t.EffectiveMethod() == config.MethodBackPack) && profile == "" {
+			profile = "packet-entropy"
+		}
 		c, err = udpaead.New(udpaead.Config{
 			TunnelName: t.Name,
 			Role:       t.Role,
-			Profile:    t.Profile,
+			Profile:    profile,
 			IranAddr:   remoteAddr,
 			Port:       t.EffectivePort(),
 			Secret:     t.Secret,
@@ -167,7 +171,12 @@ func runEngine(name string) error {
 			SNI:        t.SNI,
 			Profile:    t.Profile,
 		}, logger)
-	case config.MethodWSCDN, config.MethodRatholeWS:
+	case config.MethodWSCDN, config.MethodRatholeWS, config.MethodNginxWSDecoy:
+		profile := t.Profile
+		if t.EffectiveMethod() == config.MethodNginxWSDecoy && profile == "" {
+			profile = "nginx-decoy"
+		}
+		useTLS := t.SNI != "" || t.EffectiveMethod() == config.MethodNginxWSDecoy
 		c, err = wscdn.New(wscdn.Config{
 			TunnelName: t.Name,
 			Role:       t.Role,
@@ -175,8 +184,8 @@ func runEngine(name string) error {
 			Port:       t.EffectivePort(),
 			Secret:     t.Secret,
 			SNI:        t.SNI,
-			Profile:    t.Profile,
-			UseTLS:     t.SNI != "",
+			Profile:    profile,
+			UseTLS:     useTLS,
 		}, logger)
 	case config.MethodSSAEAD:
 		c, err = ssaead.New(ssaead.Config{
@@ -187,7 +196,7 @@ func runEngine(name string) error {
 			Secret:     t.Secret,
 			Profile:    t.Profile,
 		}, logger)
-	case config.MethodRathole, config.MethodRatholeNoise, config.MethodRatholeTCP, config.MethodRatholeTLS:
+	case config.MethodRathole, config.MethodRatholeNoise, config.MethodRatholeTCP, config.MethodRatholeTLS, config.MethodBackhaul:
 		profile := t.Profile
 		if t.EffectiveMethod() == config.MethodRatholeNoise && profile == "" {
 			profile = "noise"
@@ -195,6 +204,8 @@ func runEngine(name string) error {
 			profile = "tcp"
 		} else if t.EffectiveMethod() == config.MethodRatholeTLS && profile == "" {
 			profile = "tls"
+		} else if t.EffectiveMethod() == config.MethodBackhaul && profile == "" {
+			profile = "backhaul"
 		}
 		c, err = rathole.New(rathole.Config{
 			TunnelName: t.Name,

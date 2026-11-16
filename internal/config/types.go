@@ -28,6 +28,10 @@ const (
 	MethodRUDPFEC      Method = "rudp-fec"
 	MethodGOSTQUIC     Method = "gost-quic"
 	MethodGOSTGRPC     Method = "gost-grpc"
+	MethodBackhaul     Method = "backhaul"
+	MethodNginxWSDecoy Method = "nginx-ws-decoy"
+	MethodPacket       Method = "packet"
+	MethodBackPack     Method = "backpack"
 
 	// L3 Linux Direct & Kernel tunnels
 	Method6to4      Method = "6to4"

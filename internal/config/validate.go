@@ -25,6 +25,7 @@ func ValidMethod(m Method) bool {
 	case MethodUDPAEAD, MethodTLSRev, MethodWSCDN, MethodSSAEAD, MethodRathole,
 		MethodRatholeNoise, MethodRatholeTCP, MethodRatholeTLS, MethodRatholeWS,
 		MethodKCPFEC, MethodRUDPFEC, MethodGOSTQUIC, MethodGOSTGRPC,
+		MethodBackhaul, MethodNginxWSDecoy, MethodPacket, MethodBackPack,
 		Method6to4, Method6to4GRE, MethodSIT, MethodIPIP, MethodGRE,
 		MethodIP6GRE, MethodIPIP6, MethodIP6IP6, MethodWireGuard, MethodXFRMIPsec,
 		MethodFOUGRE, MethodGUEIPIP, MethodECMPLanes,

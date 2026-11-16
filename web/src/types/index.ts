@@ -4,6 +4,10 @@ export type Method =
   | 'rathole-tcp'
   | 'rathole-tls'
   | 'rathole-ws'
+  | 'backhaul'
+  | 'nginx-ws-decoy'
+  | 'packet'
+  | 'backpack'
   | 'rudp-fec'
   | 'kcp-fec'
   | 'gost-quic'
@@ -39,6 +43,7 @@ export interface Tunnel {
   role: Role;
   method: Method;
   iran_addr: string;
+  remote_ip?: string;
   port: number;
   secret: string;
   sni?: string;

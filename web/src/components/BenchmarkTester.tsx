@@ -359,8 +359,12 @@ export const BenchmarkTester: React.FC<BenchmarkTesterProps> = ({ onSelectForTun
                   <Sparkles className="w-5 h-5 text-emerald-400" />
                   <span className="text-xs font-bold text-emerald-400">گزارش سنجش دریافت شده از سرور خارج</span>
                 </div>
-                <h4 className="text-sm font-bold text-slate-100 font-mono">
-                  بهترین پروتکل ارزیابی‌شده: {benchmarkReport.best_method.toUpperCase()} ({benchmarkReport.best_direction === 'reverse' ? 'معکوس / Reverse' : 'مستقیم / Direct'})
+                <h4 className="text-sm font-bold text-slate-100 font-sans">
+                  بهترین پروتکل ارزیابی‌شده:{' '}
+                  <span className="font-mono text-emerald-400">{benchmarkReport.best_method.toUpperCase()}</span>{' '}
+                  <span className="font-sans text-slate-300">
+                    ({benchmarkReport.best_direction === 'reverse' ? 'معکوس / Reverse' : 'مستقیم / Direct'})
+                  </span>
                 </h4>
                 <p className="text-[11px] text-slate-400">
                   سرور خارج این پروتکل را به عنوان پایدارترین مسیر ضد فیلتر و پرسرعت شناسایی کرد.
@@ -487,25 +491,28 @@ export const BenchmarkTester: React.FC<BenchmarkTesterProps> = ({ onSelectForTun
                   {benchmarkReport.best_method ? 'بهترین پروتکل پیشنهادی برای این دو سرور:' : 'نتیجه ارزیابی اتصال:'}
                 </span>
                 {benchmarkReport.best_method ? (
-                  <h4 className="text-sm font-bold text-emerald-400 font-mono">
-                    {benchmarkReport.best_method.toUpperCase()} ({benchmarkReport.best_direction === 'reverse' ? 'معکوس / Reverse' : 'مستقیم / Direct'})
+                  <h4 className="text-sm font-bold text-emerald-400 font-sans">
+                    <span className="font-mono">{benchmarkReport.best_method.toUpperCase()}</span>{' '}
+                    <span className="text-slate-300 font-medium">
+                      ({benchmarkReport.best_direction === 'reverse' ? 'معکوس / Reverse' : 'مستقیم / Direct'})
+                    </span>
                   </h4>
                 ) : (
-                  <h4 className="text-sm font-bold text-rose-400">
+                  <h4 className="text-sm font-bold text-rose-400 font-sans">
                     عدم برقراری ارتباط (سرور مقابل روی پورت مشخص‌شده پاسخ نداد)
                   </h4>
                 )}
               </div>
             </div>
 
-            <div className="flex items-center gap-4 text-xs font-mono text-slate-300">
+            <div className="flex items-center gap-4 text-xs font-sans text-slate-300">
               <div>
                 <span className="text-slate-500 block text-[10px]">سرور مقصد:</span>
-                <span>{benchmarkReport.iran_addr}</span>
+                <span className="font-mono text-slate-200">{benchmarkReport.iran_addr}</span>
               </div>
               <div>
                 <span className="text-slate-500 block text-[10px]">زمان سنجش:</span>
-                <span>{benchmarkReport.duration_ms} ms</span>
+                <span className="font-mono text-slate-200">{benchmarkReport.duration_ms} ms</span>
               </div>
             </div>
           </div>
@@ -595,7 +602,7 @@ export const BenchmarkTester: React.FC<BenchmarkTesterProps> = ({ onSelectForTun
                   <th className="py-3 px-3.5 text-center">اقدام</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-800/60 font-mono">
+              <tbody className="divide-y divide-slate-800/60 font-sans">
                 {getFilteredResults(benchmarkReport.results).map((r, idx) => {
                   const isBest = r.method === benchmarkReport.best_method && r.direction === benchmarkReport.best_direction;
                   return (
@@ -606,17 +613,17 @@ export const BenchmarkTester: React.FC<BenchmarkTesterProps> = ({ onSelectForTun
                       }`}
                     >
                       <td className="py-3 px-3.5">
-                        <span className={`px-2 py-0.5 rounded-md font-bold text-xs border ${getGradeBadge(r.grade)}`}>
+                        <span className={`px-2 py-0.5 rounded-md font-bold text-xs border font-mono ${getGradeBadge(r.grade)}`}>
                           {r.grade}
                         </span>
                       </td>
-                      <td className="py-3 px-3.5 font-bold text-slate-100">
+                      <td className="py-3 px-3.5 font-bold text-slate-100 font-sans">
                         <div className="flex items-center gap-1.5">
                           {isBest && <Sparkles className="w-3.5 h-3.5 text-emerald-400 shrink-0" />}
                           <span>{r.name}</span>
                         </div>
                       </td>
-                      <td className="py-3 px-3.5 text-slate-400 font-sans text-[11px]">
+                      <td className="py-3 px-3.5 text-slate-400 font-sans text-xs">
                         {r.direction === 'reverse' ? 'معکوس (Reverse)' : 'مستقیم (Direct)'}
                       </td>
                       <td className="py-3 px-3.5 text-slate-200">
@@ -625,13 +632,13 @@ export const BenchmarkTester: React.FC<BenchmarkTesterProps> = ({ onSelectForTun
                             {r.status === 'failed' ? 'خطای پیش‌نیاز' : 'مسدود'}
                           </span>
                         ) : (
-                          <span>{r.latency_ms} ms</span>
+                          <span className="font-mono">{r.latency_ms} ms</span>
                         )}
                       </td>
-                      <td className="py-3 px-3.5 text-slate-400">
+                      <td className="py-3 px-3.5 text-slate-400 font-mono">
                         {r.status === 'blocked' || r.status === 'failed' ? '-' : `${r.jitter_ms} ms`}
                       </td>
-                      <td className="py-3 px-3.5">
+                      <td className="py-3 px-3.5 font-mono">
                         {r.status === 'blocked' || r.status === 'failed' ? (
                           <span className="text-rose-400">100%</span>
                         ) : (
@@ -640,20 +647,20 @@ export const BenchmarkTester: React.FC<BenchmarkTesterProps> = ({ onSelectForTun
                           </span>
                         )}
                       </td>
-                      <td className="py-3 px-3.5 font-semibold text-cyan-400">
+                      <td className="py-3 px-3.5 font-semibold text-cyan-400 font-mono">
                         {r.status === 'blocked' || r.status === 'failed' ? '-' : (
                           r.speed_mbps >= 1000 
                             ? `${(r.speed_mbps / 1000).toFixed(2)} Gbps` 
                             : `${r.speed_mbps.toFixed(0)} Mbps`
                         )}
                       </td>
-                      <td className="py-3 px-3.5 font-sans text-slate-300 text-[11px] max-w-xs leading-relaxed">
-                        <div>{r.recommendation}</div>
+                      <td className="py-3 px-3.5 font-sans text-slate-300 text-xs max-w-xs leading-relaxed">
+                        <div className="font-medium text-slate-200">{r.recommendation}</div>
                         {r.detail && (
-                          <div className={`text-[10px] font-mono mt-1 px-2 py-0.5 rounded border ${
+                          <div className={`text-xs font-sans mt-1 px-2.5 py-1 rounded-lg border leading-relaxed ${
                             r.status === 'blocked' || r.status === 'failed'
                               ? 'text-rose-400 bg-rose-500/10 border-rose-500/20'
-                              : 'text-slate-400 bg-slate-800/80 border-slate-700'
+                              : 'text-slate-300 bg-slate-800/80 border-slate-700/60'
                           }`}>
                             {r.detail}
                           </div>

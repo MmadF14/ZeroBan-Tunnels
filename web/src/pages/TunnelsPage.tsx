@@ -51,6 +51,9 @@ export const TunnelsPage: React.FC<TunnelsPageProps> = ({ onSelectTunnel, onNavi
   const [editName, setEditName] = useState('');
   const [editRole, setEditRole] = useState<Role>('iran');
   const [editMethod, setEditMethod] = useState<Method>('udp-aead');
+  const [editRemoteIP, setEditRemoteIP] = useState('');
+  const [editProfile, setEditProfile] = useState('reverse');
+  const [editSubnet, setEditSubnet] = useState('10.88.1.0/30');
   const [editPort, setEditPort] = useState('');
   const [editMtu, setEditMtu] = useState('1420');
   const [editSni, setEditSni] = useState('');
@@ -184,6 +187,10 @@ export const TunnelsPage: React.FC<TunnelsPageProps> = ({ onSelectTunnel, onNavi
     setEditName(tun.name || (tun as any).Name || '');
     setEditRole(tun.role || (tun as any).Role || 'iran');
     setEditMethod(tun.method || (tun as any).Method || 'udp-aead');
+    const remIP = (tun as any).active_addr || (tun as any).ActiveAddr || tun.iran_addr || (tun as any).IranAddr || '';
+    setEditRemoteIP(remIP);
+    setEditProfile((tun as any).profile || (tun as any).Profile || 'reverse');
+    setEditSubnet(tun.subnet || (tun as any).Subnet || '10.88.1.0/30');
     setEditPort(String(tun.port || (tun as any).Port || 55443));
     setEditMtu(String(tun.mtu || (tun as any).MTU || 1420));
     setEditSni(tun.sni || (tun as any).SNI || '');
@@ -204,6 +211,9 @@ export const TunnelsPage: React.FC<TunnelsPageProps> = ({ onSelectTunnel, onNavi
         name: editName.trim() || undefined,
         role: editRole,
         method: editMethod,
+        remote_ip: editRemoteIP.trim() || undefined,
+        profile: editProfile.trim() || undefined,
+        subnet: editSubnet.trim() || undefined,
         port: parseInt(editPort.trim(), 10) || undefined,
         mtu: parseInt(editMtu.trim(), 10) || undefined,
         sni: editSni.trim() || undefined,
@@ -581,8 +591,8 @@ export const TunnelsPage: React.FC<TunnelsPageProps> = ({ onSelectTunnel, onNavi
 
       {/* Modal: New Tunnel Wizard */}
       {showNewModal && (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
-          <div className="relative w-full max-w-2xl my-8">
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-hidden">
+          <div className="relative w-full max-w-2xl max-h-[90vh] flex flex-col">
             <NewTunnelWizard
               onComplete={() => {
                 setShowNewModal(false);
@@ -664,15 +674,15 @@ export const TunnelsPage: React.FC<TunnelsPageProps> = ({ onSelectTunnel, onNavi
       {/* Modal: Edit Tunnel */}
       {editingTunnel && (
         <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
-          <div className="relative w-full max-w-xl my-8 bg-[#0b1329] border border-slate-700/80 rounded-2xl p-6 shadow-2xl space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-800">
-              <div className="flex items-center gap-2 text-emerald-400">
+          <div className="relative w-full max-w-xl my-8 bg-white dark:bg-[#0b1329] border border-slate-200 dark:border-slate-700/80 rounded-2xl p-6 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
+              <div className="flex items-center gap-2 text-emerald-500">
                 <Edit3 className="w-5 h-5" />
-                <h3 className="text-base font-bold text-slate-100">ویرایش تانل {editName}</h3>
+                <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">ویرایش تانل {editName}</h3>
               </div>
               <button
                 onClick={() => setEditingTunnel(null)}
-                className="text-slate-400 hover:text-white p-1 rounded-lg hover:bg-slate-800 transition-colors"
+                className="text-slate-400 hover:text-slate-600 dark:hover:text-white p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -681,22 +691,22 @@ export const TunnelsPage: React.FC<TunnelsPageProps> = ({ onSelectTunnel, onNavi
             <form onSubmit={handleSaveEdit} className="space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1.5">نام تانل</label>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">نام تانل</label>
                   <input
                     type="text"
                     required
                     value={editName}
                     onChange={(e) => setEditName(e.target.value)}
-                    className="w-full bg-[#131e36] border border-slate-700/80 rounded-xl px-3 py-2 text-xs font-mono text-slate-200 focus:outline-none focus:border-emerald-500"
+                    className="w-full bg-slate-50 dark:bg-[#131e36] border border-slate-300 dark:border-slate-700/80 rounded-xl px-3 py-2 text-xs font-mono text-slate-800 dark:text-slate-200 focus:outline-none focus:border-emerald-500"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1.5">نقش سرور (Role)</label>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">نقش سرور (Role)</label>
                   <select
                     value={editRole}
                     onChange={(e) => setEditRole(e.target.value as Role)}
-                    className="w-full bg-[#131e36] border border-slate-700/80 rounded-xl px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-emerald-500"
+                    className="w-full bg-slate-50 dark:bg-[#131e36] border border-slate-300 dark:border-slate-700/80 rounded-xl px-3 py-2 text-xs text-slate-800 dark:text-slate-200 focus:outline-none focus:border-emerald-500"
                   >
                     <option value="iran">سرور ایران (Iran)</option>
                     <option value="kharej">سرور خارج (Kharej)</option>
@@ -704,20 +714,57 @@ export const TunnelsPage: React.FC<TunnelsPageProps> = ({ onSelectTunnel, onNavi
                 </div>
               </div>
 
+              {/* Remote IP & Direction (Profile) */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1.5">پروتکل حامل (Method)</label>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                    آدرس سرور مقابل (Remote IP)
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="198.51.100.10 یا kharej.example.com"
+                    value={editRemoteIP}
+                    onChange={(e) => setEditRemoteIP(e.target.value)}
+                    className="w-full bg-slate-50 dark:bg-[#131e36] border border-slate-300 dark:border-slate-700/80 rounded-xl px-3 py-2 text-xs font-mono text-slate-800 dark:text-slate-200 focus:outline-none focus:border-emerald-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                    حالت اتصال (Tunnel mode)
+                  </label>
+                  <select
+                    value={editProfile}
+                    onChange={(e) => setEditProfile(e.target.value)}
+                    className="w-full bg-slate-50 dark:bg-[#131e36] border border-slate-300 dark:border-slate-700/80 rounded-xl px-3 py-2 text-xs text-slate-800 dark:text-slate-200 focus:outline-none focus:border-emerald-500"
+                  >
+                    <option value="reverse">معکوس (REVERSE — ایران شنود، خارج متصل)</option>
+                    <option value="direct">مستقیم (DIRECT — خارج شنود، ایران متصل)</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">پروتکل حامل (Method)</label>
                   <select
                     value={editMethod}
                     onChange={(e) => setEditMethod(e.target.value as Method)}
-                    className="w-full bg-[#131e36] border border-slate-700/80 rounded-xl px-3 py-2 text-xs font-mono text-slate-200 focus:outline-none focus:border-emerald-500"
+                    className="w-full bg-slate-50 dark:bg-[#131e36] border border-slate-300 dark:border-slate-700/80 rounded-xl px-3 py-2 text-xs font-mono text-slate-800 dark:text-slate-200 focus:outline-none focus:border-emerald-500"
                   >
                     <optgroup label="حامل‌های ضد فیلتر و رمزگذاری‌شده (Anti-DPI & Encrypted)">
-                      <option value="udp-aead">udp-aead (ضد فیلتر - پیشنهادی)</option>
-                      <option value="tls-rev">tls-rev (TLS 1.3 Reality)</option>
+                      <option value="rathole-noise">rathole-noise (ضد DPI با آنتروپی نویز - پیشنهادی)</option>
+                      <option value="rathole-tcp">rathole-tcp (مالتی‌پلکسر پرسرعت چند گیگابیتی)</option>
+                      <option value="rathole-tls">rathole-tls (TLS 1.3 Reality با جعل SNI)</option>
+                      <option value="tls-rev">tls-rev (TLS Reverse Reality با دکوی)</option>
+                      <option value="backhaul">backhaul (بک‌هال مالتی‌پورت)</option>
+                      <option value="nginx-ws-decoy">nginx-ws-decoy (Nginx Reverse WS + استتار سایت واقعی)</option>
                       <option value="ws-cdn">ws-cdn (WebSocket Cloudflare)</option>
                       <option value="ss-aead">ss-aead (Shadowsocks 2022)</option>
-                      <option value="rathole">rathole (مالتی‌پلکسر پرسرعت)</option>
+                      <option value="udp-aead">udp-aead (رمزنگاری ChaCha20 ضد فیلتر)</option>
+                      <option value="rudp-fec">rudp-fec (تصحیح خطای رید-سولومون ضد پکت‌لاس)</option>
+                      <option value="packet">packet (پکت‌تانل با پدینگ تصادفی)</option>
+                      <option value="backpack">backpack (BackPack ضد اثر انگشت)</option>
                     </optgroup>
                     <optgroup label="تانل‌های لایه ۳ لینوکس (L3 Direct & Kernel)">
                       <option value="wireguard">wireguard (کرنل ChaCha20-Poly1305)</option>
@@ -744,54 +791,79 @@ export const TunnelsPage: React.FC<TunnelsPageProps> = ({ onSelectTunnel, onNavi
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1.5">پورت ارتباطی حامل</label>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">پورت ارتباطی حامل</label>
                   <input
                     type="number"
                     required
                     value={editPort}
                     onChange={(e) => setEditPort(e.target.value)}
-                    className="w-full bg-[#131e36] border border-slate-700/80 rounded-xl px-3 py-2 text-xs font-mono text-slate-200 focus:outline-none focus:border-emerald-500"
+                    className="w-full bg-slate-50 dark:bg-[#131e36] border border-slate-300 dark:border-slate-700/80 rounded-xl px-3 py-2 text-xs font-mono text-slate-800 dark:text-slate-200 focus:outline-none focus:border-emerald-500"
                   />
                 </div>
               </div>
 
+              {/* Subnet & MTU */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1.5">سایز بسته (MTU)</label>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                    ساب‌نت تانل (Subnet)
+                  </label>
+                  <input
+                    type="text"
+                    value={editSubnet}
+                    onChange={(e) => setEditSubnet(e.target.value)}
+                    className="w-full bg-slate-50 dark:bg-[#131e36] border border-slate-300 dark:border-slate-700/80 rounded-xl px-3 py-2 text-xs font-mono text-slate-800 dark:text-slate-200 focus:outline-none focus:border-emerald-500"
+                    placeholder="10.88.1.0/30"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">سایز بسته (MTU)</label>
                   <input
                     type="number"
                     value={editMtu}
                     onChange={(e) => setEditMtu(e.target.value)}
-                    className="w-full bg-[#131e36] border border-slate-700/80 rounded-xl px-3 py-2 text-xs font-mono text-slate-200 focus:outline-none focus:border-emerald-500"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1.5">دامنه استتار SNI</label>
-                  <input
-                    type="text"
-                    placeholder="speedtest.net"
-                    value={editSni}
-                    onChange={(e) => setEditSni(e.target.value)}
-                    className="w-full bg-[#131e36] border border-slate-700/80 rounded-xl px-3 py-2 text-xs font-mono text-slate-200 focus:outline-none focus:border-emerald-500"
+                    className="w-full bg-slate-50 dark:bg-[#131e36] border border-slate-300 dark:border-slate-700/80 rounded-xl px-3 py-2 text-xs font-mono text-slate-800 dark:text-slate-200 focus:outline-none focus:border-emerald-500"
                   />
                 </div>
               </div>
 
+              {/* SNI Camouflage: ONLY shown if protocol requires/supports SNI */}
+              {['rathole-tls', 'tls-rev', 'ws-cdn', 'rathole-ws', 'nginx-ws-decoy'].includes(editMethod) && (
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                    دامنه استتار SNI (مخصوص این پروتکل)
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="speedtest.net یا download.windowsupdate.com"
+                    value={editSni}
+                    onChange={(e) => setEditSni(e.target.value)}
+                    className="w-full bg-slate-50 dark:bg-[#131e36] border border-slate-300 dark:border-slate-700/80 rounded-xl px-3 py-2 text-xs font-mono text-slate-800 dark:text-slate-200 focus:outline-none focus:border-emerald-500"
+                  />
+                  <p className="text-[10px] text-slate-500 mt-1">
+                    فیلترینگ ترافیک را به عنوان ارتباط امن با این دامنه شناسایی می‌کند.
+                  </p>
+                </div>
+              )}
+
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1.5">پروتکل جایگزین در صورت قطعی (Failover)</label>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">پروتکل جایگزین در صورت قطعی (Failover)</label>
                 <select
                   value={editBackupMethod}
                   onChange={(e) => setEditBackupMethod(e.target.value)}
-                  className="w-full bg-[#131e36] border border-slate-700/80 rounded-xl px-3 py-2 text-xs font-mono text-slate-200 focus:outline-none focus:border-emerald-500"
+                  className="w-full bg-slate-50 dark:bg-[#131e36] border border-slate-300 dark:border-slate-700/80 rounded-xl px-3 py-2 text-xs font-mono text-slate-800 dark:text-slate-200 focus:outline-none focus:border-emerald-500"
                 >
                   <option value="">هیچ‌کدام (None)</option>
                   <optgroup label="حامل‌های ضد فیلتر و رمزگذاری‌شده (Anti-DPI & Encrypted)">
+                    <option value="rathole-noise">rathole-noise (Rathole Noise)</option>
+                    <option value="rathole-tcp">rathole-tcp (Rathole TCP-Mux)</option>
+                    <option value="backhaul">backhaul (Backhaul)</option>
+                    <option value="nginx-ws-decoy">nginx-ws-decoy (Nginx WS Decoy)</option>
                     <option value="udp-aead">udp-aead (UDP AEAD)</option>
                     <option value="tls-rev">tls-rev (TLS 1.3 Reality)</option>
                     <option value="ws-cdn">ws-cdn (WebSocket CDN)</option>
                     <option value="ss-aead">ss-aead (Shadowsocks 2022)</option>
-                    <option value="rathole">rathole (Rathole Multiplexer)</option>
                   </optgroup>
                   <optgroup label="تانل‌های لایه ۳ و ۲ (L3/L2 Direct & Kernel)">
                     <option value="wireguard">wireguard (WireGuard kernel)</option>
@@ -810,25 +882,25 @@ export const TunnelsPage: React.FC<TunnelsPageProps> = ({ onSelectTunnel, onNavi
                   id="pageEditEnabledToggle"
                   checked={editEnabled}
                   onChange={(e) => setEditEnabled(e.target.checked)}
-                  className="w-4 h-4 rounded text-emerald-500 focus:ring-emerald-500 bg-[#131e36] border-slate-700"
+                  className="w-4 h-4 rounded text-emerald-500 focus:ring-emerald-500 bg-slate-100 dark:bg-[#131e36] border-slate-300 dark:border-slate-700"
                 />
-                <label htmlFor="pageEditEnabledToggle" className="text-xs text-slate-300 font-medium cursor-pointer">
+                <label htmlFor="pageEditEnabledToggle" className="text-xs text-slate-700 dark:text-slate-300 font-medium cursor-pointer">
                   فعال بودن تانل در داده‌خوان (Enabled)
                 </label>
               </div>
 
               {editError && (
-                <div className="p-3 bg-rose-500/10 border border-rose-500/20 rounded-xl text-xs text-rose-400 flex items-center gap-2">
+                <div className="p-3 bg-rose-500/10 border border-rose-500/20 rounded-xl text-xs text-rose-500 dark:text-rose-400 flex items-center gap-2">
                   <AlertCircle className="w-4 h-4 shrink-0" />
                   <span>{editError}</span>
                 </div>
               )}
 
-              <div className="pt-2 border-t border-slate-800 flex justify-end gap-2.5">
+              <div className="pt-2 border-t border-slate-200 dark:border-slate-800 flex justify-end gap-2.5">
                 <button
                   type="button"
                   onClick={() => setEditingTunnel(null)}
-                  className="px-4 py-2 rounded-xl border border-slate-700 text-xs text-slate-300 hover:text-white hover:bg-slate-800 transition-colors"
+                  className="px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 text-xs text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
                 >
                   انصراف
                 </button>

@@ -837,6 +837,17 @@ func (s *Server) handleUpdateTunnel(w http.ResponseWriter, r *http.Request) {
 	if in.Role != "" && (in.Role == config.RoleIran || in.Role == config.RoleKharej) {
 		existing.Role = in.Role
 	}
+	if in.RemoteIP != "" {
+		remote := strings.TrimSpace(in.RemoteIP)
+		if existing.Role == config.RoleKharej {
+			existing.IranAddr = remote
+		} else {
+			existing.ActiveAddr = remote
+		}
+	}
+	if in.ActiveAddr != "" {
+		existing.ActiveAddr = strings.TrimSpace(in.ActiveAddr)
+	}
 	if in.IranAddr != "" {
 		existing.IranAddr = strings.TrimSpace(in.IranAddr)
 	}
