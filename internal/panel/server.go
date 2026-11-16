@@ -731,17 +731,19 @@ func (s *Server) handleCreateTunnel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Create any specified forward rules
+	// Create any specified forward rules (both TCP and UDP)
 	for _, spec := range forwardSpecs {
-		f := &config.Forward{
-			TunnelID:   tun.ID,
-			Proto:      config.ProtoTCP,
-			PublicPort: spec.PublicPort,
-			DestPort:   spec.DestPort,
-			Mode:       config.ModePreserveIP,
-			Enabled:    true,
+		for _, proto := range []config.Proto{config.ProtoTCP, config.ProtoUDP} {
+			f := &config.Forward{
+				TunnelID:   tun.ID,
+				Proto:      proto,
+				PublicPort: spec.PublicPort,
+				DestPort:   spec.DestPort,
+				Mode:       config.ModePreserveIP,
+				Enabled:    true,
+			}
+			_ = s.store.CreateForward(r.Context(), f)
 		}
-		_ = s.store.CreateForward(r.Context(), f)
 	}
 
 	// Auto-detect public host for pairing link if IranAddr is local

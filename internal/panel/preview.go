@@ -255,5 +255,6 @@ func (s *Server) applyTunnelForwards(ctx context.Context, tunnelID int64) error 
 	if err != nil {
 		return err
 	}
+	fwdCfg.Port = t.EffectivePort()
 	return s.fwdMgr.Apply(ctx, fwdCfg)
 }
