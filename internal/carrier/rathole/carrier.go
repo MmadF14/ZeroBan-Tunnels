@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/MmadF14/zeroban-tunnels/internal/carrier"
+	"github.com/MmadF14/zeroban-tunnels/internal/carrier/decoy"
 	"github.com/MmadF14/zeroban-tunnels/internal/config"
 	"github.com/MmadF14/zeroban-tunnels/internal/crypto"
 	"github.com/MmadF14/zeroban-tunnels/internal/logging"
@@ -58,6 +59,7 @@ type Config struct {
 	HeartbeatTimeout  time.Duration
 	ListenAddr        string
 	RateLimitWindow   time.Duration
+	DecoyAddr         string // Optional local HTTP/decoy target address to proxy failed auth, e.g. "127.0.0.1:80"
 }
 
 // Carrier implements a multiplexed pool carrier with sub-second heartbeats.
@@ -396,16 +398,18 @@ func (c *Carrier) serverLoop() {
 			authPayload, err := readChunk(rawConn, c.recvAEAD, &ch.recvNonce)
 			if err != nil {
 				c.counters.IncAuthFail()
-				c.log.Warn("rathole channel auth chunk read failed", "remote", rawConn.RemoteAddr().String(), "err", err)
-				_ = rawConn.Close()
+				c.counters.IncDecoyServed()
+				c.log.Warn("rathole channel auth chunk read failed, serving decoy", "remote", rawConn.RemoteAddr().String(), "err", err)
+				decoy.ServeRaw(rawConn, nil, c.cfg.DecoyAddr)
 				return
 			}
 			_ = rawConn.SetDeadline(time.Time{})
 
 			if err := c.verifyAuth(authPayload); err != nil {
 				c.counters.IncAuthFail()
-				c.log.Warn("rathole channel auth failed", "remote", rawConn.RemoteAddr().String(), "err", err)
-				_ = rawConn.Close()
+				c.counters.IncDecoyServed()
+				c.log.Warn("rathole channel auth failed, serving decoy", "remote", rawConn.RemoteAddr().String(), "err", err)
+				decoy.ServeRaw(rawConn, nil, c.cfg.DecoyAddr)
 				return
 			}
 

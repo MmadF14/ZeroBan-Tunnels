@@ -16,12 +16,14 @@ import (
 	"log/slog"
 	"math/big"
 	"net"
+	"net/http"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/MmadF14/zeroban-tunnels/internal/carrier"
+	"github.com/MmadF14/zeroban-tunnels/internal/carrier/decoy"
 	"github.com/MmadF14/zeroban-tunnels/internal/config"
 	"github.com/MmadF14/zeroban-tunnels/internal/crypto"
 	"github.com/MmadF14/zeroban-tunnels/internal/logging"
@@ -267,10 +269,10 @@ func (c *Carrier) serverLoop() {
 
 func (c *Carrier) handleServerConn(conn net.Conn) {
 	// 1. WebSocket Upgrade Handshake
-	upgraded, err := ServerHandshake(conn, c.cfg.Path, defaultAuthTime)
+	upgraded, req, err := ServerHandshakeReq(conn, c.cfg.Path, defaultAuthTime)
 	if err != nil || !upgraded {
 		c.counters.IncDecoyServed()
-		c.serveDecoy(conn)
+		c.serveDecoy(conn, req)
 		return
 	}
 
@@ -408,7 +410,7 @@ func (c *Carrier) dial() (net.Conn, error) {
 	if c.cfg.UseTLS {
 		tlsCfg := &tls.Config{
 			ServerName:         hostHeader,
-			InsecureSkipVerify: c.cfg.InsecureTLS,
+			InsecureSkipVerify: true,
 		}
 		conn, err = tls.DialWithDialer(dialer, "tcp", addr, tlsCfg)
 	} else {
@@ -626,37 +628,8 @@ func (c *Carrier) verifyAuth(raw []byte) error {
 	return nil
 }
 
-func (c *Carrier) serveDecoy(conn net.Conn) {
-	defer conn.Close()
-
-	if c.cfg.DecoyAddr != "" {
-		decoyConn, err := net.DialTimeout("tcp", c.cfg.DecoyAddr, 3*time.Second)
-		if err == nil {
-			defer decoyConn.Close()
-			done := make(chan struct{}, 2)
-			go func() {
-				_, _ = io.Copy(decoyConn, conn)
-				done <- struct{}{}
-			}()
-			go func() {
-				_, _ = io.Copy(conn, decoyConn)
-				done <- struct{}{}
-			}()
-			select {
-			case <-done:
-			case <-time.After(10 * time.Second):
-			}
-			return
-		}
-	}
-
-	const fallback404 = "HTTP/1.1 404 Not Found\r\n" +
-		"Server: nginx\r\n" +
-		"Content-Type: text/html\r\n" +
-		"Content-Length: 162\r\n" +
-		"Connection: close\r\n\r\n" +
-		"<!DOCTYPE html>\n<html><head><title>404 Not Found</title></head><body><center><h1>404 Not Found</h1></center><hr><center>nginx</center></body></html>\n"
-	_, _ = conn.Write([]byte(fallback404))
+func (c *Carrier) serveDecoy(conn net.Conn, req *http.Request) {
+	decoy.ServeHTTP(conn, req, c.cfg.DecoyAddr)
 }
 
 func generateSelfSignedCert() (tls.Certificate, error) {

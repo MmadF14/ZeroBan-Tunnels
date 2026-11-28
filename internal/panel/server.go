@@ -24,6 +24,7 @@ import (
 
 	"github.com/MmadF14/zeroban-tunnels/internal/agent"
 	"github.com/MmadF14/zeroban-tunnels/internal/backup"
+	"github.com/MmadF14/zeroban-tunnels/internal/carrier/kerneltun"
 	"github.com/MmadF14/zeroban-tunnels/internal/config"
 	"github.com/MmadF14/zeroban-tunnels/internal/diag"
 	"github.com/MmadF14/zeroban-tunnels/internal/forward"
@@ -69,12 +70,14 @@ type Server struct {
 	benchmarkTokensMu sync.Mutex
 	benchmarkTokens   map[string]time.Time
 	logger            *slog.Logger
-	router       chi.Router
-	httpServer   *http.Server
-	listener     net.Listener
-	udpListener  net.PacketConn
-	mu           sync.Mutex
-	running      bool
+	router            chi.Router
+	httpServer        *http.Server
+	listener          net.Listener
+	udpListener       net.PacketConn
+	autoRestartMgr    *agent.AutoRestartManager
+	cancel            context.CancelFunc
+	mu                sync.Mutex
+	running           bool
 }
 
 type pending2FAChallenge struct {
@@ -131,6 +134,7 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		pending2FA:      make(map[string]*pending2FAChallenge),
 		benchmarkTokens: make(map[string]time.Time),
 		logger:          logger.With(slog.String("subsystem", "panel")),
+		autoRestartMgr:  agent.NewAutoRestartManager(cfg.Store, nil, logger),
 	}
 
 	s.setupRoutes()
@@ -169,6 +173,7 @@ func (s *Server) setupRoutes() {
 			pr.Delete("/api/tunnels/{id}", s.handleDeleteTunnel)
 			pr.Post("/api/tunnels/{id}/restart", s.handleRestartTunnel)
 			pr.Get("/api/tunnels/{id}/pair", s.handleGetTunnelPairLink)
+			pr.Get("/api/tunnels/{id}/amneziawg-config", s.handleGetAmneziaWGConfig)
 
 			// Forwards
 			pr.Get("/api/forwards", s.handleListForwards)
@@ -176,6 +181,9 @@ func (s *Server) setupRoutes() {
 			pr.Get("/api/forwards/{id}", s.handleGetForward)
 			pr.Put("/api/forwards/{id}", s.handleUpdateForward)
 			pr.Delete("/api/forwards/{id}", s.handleDeleteForward)
+
+			// Port conflict pre-check
+			pr.Get("/api/ports/check", s.handleCheckPort)
 
 			// Health & Events
 			pr.Get("/api/health", s.handleGetHealth)
@@ -299,6 +307,14 @@ func (s *Server) Start() error {
 		}
 	}()
 
+	stopCtx, stopCancel := context.WithCancel(context.Background())
+	s.cancel = stopCancel
+	if s.autoRestartMgr != nil {
+		go func() {
+			_ = s.autoRestartMgr.Run(stopCtx)
+		}()
+	}
+
 	s.logger.Info("panel server listening", slog.String("addr", ln.Addr().String()))
 	return nil
 }
@@ -322,6 +338,9 @@ func (s *Server) Stop(ctx context.Context) error {
 		return nil
 	}
 	s.running = false
+	if s.cancel != nil {
+		s.cancel()
+	}
 	if s.udpListener != nil {
 		_ = s.udpListener.Close()
 	}
@@ -697,6 +716,12 @@ func (s *Server) handleListTunnels(w http.ResponseWriter, r *http.Request) {
 	if tunnels == nil {
 		tunnels = make([]config.Tunnel, 0)
 	}
+	for i := range tunnels {
+		if rx, tx, err := ReadInterfaceStats("zb-" + tunnels[i].Name); err == nil && (rx > 0 || tx > 0) {
+			tunnels[i].RxBytes = rx
+			tunnels[i].TxBytes = tx
+		}
+	}
 	s.writeJSON(w, http.StatusOK, tunnels)
 }
 
@@ -712,6 +737,10 @@ func (s *Server) handleGetTunnel(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, http.StatusNotFound, "tunnel not found")
 		return
 	}
+	if rx, tx, err := ReadInterfaceStats("zb-" + tun.Name); err == nil && (rx > 0 || tx > 0) {
+		tun.RxBytes = rx
+		tun.TxBytes = tx
+	}
 	s.writeJSON(w, http.StatusOK, tun)
 }
 
@@ -726,6 +755,24 @@ func (s *Server) handleCreateTunnel(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.writeError(w, http.StatusBadRequest, err.Error())
 		return
+	}
+
+	// Verify listening port is not conflicting with existing tunnels, forwards, or host sockets
+	if err := CheckPortConflict(r.Context(), s.store, tun.Port, 0, true); err != nil {
+		s.writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if tun.BackupPort > 0 && tun.BackupPort != tun.Port {
+		if err := CheckPortConflict(r.Context(), s.store, tun.BackupPort, 0, true); err != nil {
+			s.writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+	}
+	for _, spec := range forwardSpecs {
+		if err := CheckPortConflict(r.Context(), s.store, spec.PublicPort, 0, true); err != nil {
+			s.writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
 	}
 
 	if err := s.store.CreateTunnel(r.Context(), tun); err != nil {
@@ -802,6 +849,9 @@ func (s *Server) handleCreateTunnel(w http.ResponseWriter, r *http.Request) {
 		"link":          linkStr,
 		"backup_method": tun.BackupMethod,
 		"backup_port":   tun.BackupPort,
+		"auto_restart":  tun.AutoRestart,
+		"rx_bytes":      tun.RxBytes,
+		"tx_bytes":      tun.TxBytes,
 		"created_at":    tun.CreatedAt,
 		"updated_at":    tun.UpdatedAt,
 	})
@@ -851,8 +901,24 @@ func (s *Server) handleUpdateTunnel(w http.ResponseWriter, r *http.Request) {
 	if in.IranAddr != "" {
 		existing.IranAddr = strings.TrimSpace(in.IranAddr)
 	}
-	if in.Port > 0 {
+	if in.Port > 0 && in.Port != existing.Port {
+		if err := CheckPortConflict(ctx, s.store, in.Port, existing.ID, true); err != nil {
+			s.writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
 		existing.Port = in.Port
+	}
+	if in.BackupPort > 0 && in.BackupPort != existing.BackupPort {
+		if in.BackupPort != existing.Port {
+			if err := CheckPortConflict(ctx, s.store, in.BackupPort, existing.ID, true); err != nil {
+				s.writeError(w, http.StatusBadRequest, err.Error())
+				return
+			}
+		}
+		existing.BackupPort = in.BackupPort
+	}
+	if in.AutoRestart >= 0 {
+		existing.AutoRestart = in.AutoRestart
 	}
 	if len(in.Secret) > 0 && string(in.Secret) != "null" && string(in.Secret) != `""` {
 		sec, err := ParseSecret(in.Secret)
@@ -886,9 +952,6 @@ func (s *Server) handleUpdateTunnel(w http.ResponseWriter, r *http.Request) {
 			existing.BackupMethod = in.BackupMethod
 		}
 	}
-	if in.BackupPort > 0 {
-		existing.BackupPort = in.BackupPort
-	}
 
 	if err := existing.Validate(); err != nil {
 		s.writeError(w, http.StatusBadRequest, err.Error())
@@ -898,6 +961,35 @@ func (s *Server) handleUpdateTunnel(w http.ResponseWriter, r *http.Request) {
 	if err := s.store.UpdateTunnel(ctx, &existing); err != nil {
 		s.writeError(w, http.StatusInternalServerError, err.Error())
 		return
+	}
+
+	// Reconcile forwarded ports if specified or sync requested
+	if in.ForwardPorts != "" || r.URL.Query().Get("sync_forwards") == "true" {
+		specs := ParsePortForwardSpecs(in.ForwardPorts)
+		for _, spec := range specs {
+			if err := CheckPortConflict(ctx, s.store, spec.PublicPort, existing.ID, false); err != nil {
+				s.writeError(w, http.StatusBadRequest, err.Error())
+				return
+			}
+		}
+		oldFwds, _ := s.store.ListForwardsByTunnel(ctx, existing.ID)
+		for _, of := range oldFwds {
+			_ = s.store.DeleteForward(ctx, of.ID)
+		}
+		for _, spec := range specs {
+			for _, proto := range []config.Proto{config.ProtoTCP, config.ProtoUDP} {
+				f := &config.Forward{
+					TunnelID:   existing.ID,
+					Proto:      proto,
+					PublicPort: spec.PublicPort,
+					DestPort:   spec.DestPort,
+					Mode:       config.ModeSNAT,
+					Enabled:    true,
+				}
+				_ = s.store.CreateForward(ctx, f)
+			}
+		}
+		_ = s.applyTunnelForwards(ctx, existing.ID)
 	}
 
 	// Immediately reconcile systemd service state
@@ -1042,6 +1134,48 @@ func (s *Server) handleGetTunnelPairLink(w http.ResponseWriter, r *http.Request)
 	s.writeJSON(w, http.StatusOK, map[string]string{"link": encoded})
 }
 
+func (s *Server) handleGetAmneziaWGConfig(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
+	if err != nil {
+		s.writeError(w, http.StatusBadRequest, "invalid tunnel id")
+		return
+	}
+	tun, err := s.store.GetTunnel(r.Context(), id)
+	if err != nil {
+		s.writeError(w, http.StatusNotFound, "tunnel not found")
+		return
+	}
+
+	endpoint := tun.IranAddr
+	if tun.Role == config.RoleKharej && tun.ActiveAddr != "" {
+		endpoint = tun.ActiveAddr
+	}
+
+	confStr, err := kerneltun.GenerateAWGConfig(&tun, endpoint, tun.Subnet)
+	if err != nil {
+		s.logger.Error("handleGetAmneziaWGConfig failed", slog.Int64("id", id), slog.Any("error", err))
+		s.writeError(w, http.StatusInternalServerError, fmt.Sprintf("failed to generate awg config: %v", err))
+		return
+	}
+
+	if r.URL.Query().Get("download") == "1" {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=\"zb-%s.conf\"", tun.Name))
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(confStr))
+		return
+	}
+
+	params := kerneltun.EffectiveAWGParams(&tun)
+	s.writeJSON(w, http.StatusOK, map[string]any{
+		"tunnel":   tun.Name,
+		"method":   tun.Method,
+		"filename": fmt.Sprintf("zb-%s.conf", tun.Name),
+		"config":   confStr,
+		"params":   params,
+	})
+}
+
 type PairRequest struct {
 	Link string `json:"link"`
 }
@@ -1146,6 +1280,10 @@ func (s *Server) handleCreateForward(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
+	if err := CheckPortConflict(r.Context(), s.store, f.PublicPort, f.TunnelID, true); err != nil {
+		s.writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	if err := s.store.CreateForward(r.Context(), &f); err != nil {
 		s.writeError(w, http.StatusBadRequest, err.Error())
 		return
@@ -1174,12 +1312,31 @@ func (s *Server) handleUpdateForward(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	f.ID = id
+	if err := CheckPortConflict(r.Context(), s.store, f.PublicPort, f.TunnelID, false); err != nil {
+		s.writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	if err := s.store.UpdateForward(r.Context(), &f); err != nil {
 		s.writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	_ = s.applyTunnelForwards(r.Context(), f.TunnelID)
 	s.writeJSON(w, http.StatusOK, f)
+}
+
+func (s *Server) handleCheckPort(w http.ResponseWriter, r *http.Request) {
+	portStr := r.URL.Query().Get("port")
+	port, _ := strconv.Atoi(portStr)
+	if port <= 0 || port > 65535 {
+		s.writeJSON(w, http.StatusOK, map[string]any{"available": false, "reason": "شماره پورت نامعتبر است"})
+		return
+	}
+	exID, _ := strconv.ParseInt(r.URL.Query().Get("exclude_tunnel_id"), 10, 64)
+	if err := CheckPortConflict(r.Context(), s.store, port, exID, true); err != nil {
+		s.writeJSON(w, http.StatusOK, map[string]any{"available": false, "reason": err.Error(), "port": port})
+		return
+	}
+	s.writeJSON(w, http.StatusOK, map[string]any{"available": true, "port": port})
 }
 
 func (s *Server) handleDeleteForward(w http.ResponseWriter, r *http.Request) {

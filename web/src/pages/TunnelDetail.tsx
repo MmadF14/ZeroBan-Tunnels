@@ -3,6 +3,7 @@ import { useLanguage } from '../context/LanguageContext';
 import { api } from '../api/client';
 import { Tunnel, Forward, TunnelHealth, Role, Method, Proto, ForwardMode } from '../types';
 import { HealthBadges } from '../components/HealthBadges';
+import { formatBytes, formatRestartInterval } from '../utils/format';
 import {
   ArrowLeft,
   Copy,
@@ -19,7 +20,17 @@ import {
   X,
   ExternalLink,
   Power,
-  RotateCw
+  RotateCw,
+  Download,
+  FileText,
+  Zap,
+  Gamepad2,
+  ArrowDownCircle,
+  ArrowUpCircle,
+  Clock,
+  ShieldAlert,
+  ShieldCheck,
+  Layers
 } from 'lucide-react';
 
 interface TunnelDetailProps {
@@ -50,7 +61,17 @@ export const TunnelDetail: React.FC<TunnelDetailProps> = ({ tunnel, onBack, onRe
   const [editPort, setEditPort] = useState(String(curTun.port || (curTun as any).Port || 55443));
   const [editMtu, setEditMtu] = useState(String(curTun.mtu || (curTun as any).MTU || 1420));
   const [editSni, setEditSni] = useState(curTun.sni || (curTun as any).SNI || '');
+  const [editDecoyAddr, setEditDecoyAddr] = useState((curTun as any).decoy_addr || (curTun as any).DecoyAddr || '');
+  const [editFecEnabled, setEditFecEnabled] = useState((curTun as any).fec_enabled ?? true);
+  const [editFecData, setEditFecData] = useState(String((curTun as any).fec_data || 10));
+  const [editFecParity, setEditFecParity] = useState(String((curTun as any).fec_parity || 3));
+  const [editFecTimeoutMs, setEditFecTimeoutMs] = useState(String((curTun as any).fec_timeout_ms || 10));
+  const [editEntropyMode, setEditEntropyMode] = useState((curTun as any).entropy_mode || 'gaming');
   const [editBackupMethod, setEditBackupMethod] = useState<string>(curTun.backup_method || (curTun as any).BackupMethod || '');
+  const [editForwardPorts, setEditForwardPorts] = useState('');
+  const [editAutoRestartPreset, setEditAutoRestartPreset] = useState<string>('0');
+  const [editCustomRestartHours, setEditCustomRestartHours] = useState<string>('10');
+  const [editPortWarning, setEditPortWarning] = useState('');
   const [editEnabled, setEditEnabled] = useState(curTun.enabled ?? (curTun as any).Enabled ?? true);
   const [savingEdit, setSavingEdit] = useState(false);
   const [editError, setEditError] = useState('');
@@ -63,6 +84,12 @@ export const TunnelDetail: React.FC<TunnelDetailProps> = ({ tunnel, onBack, onRe
   const [fwdMode, setFwdMode] = useState<ForwardMode>('preserve-ip');
   const [addingFwd, setAddingFwd] = useState(false);
   const [fwdError, setFwdError] = useState('');
+
+  // AmneziaWG Modal State
+  const [showAWGModal, setShowAWGModal] = useState(false);
+  const [awgConfigText, setAwgConfigText] = useState('');
+  const [awgLoading, setAwgLoading] = useState(false);
+  const [copiedAWG, setCopiedAWG] = useState(false);
 
   const tunId = curTun.id || (curTun as any).ID || tunnel.id || (tunnel as any).ID;
   const tunName = curTun.name || (curTun as any).Name || tunnel.name || (tunnel as any).Name || `tun-${tunId}`;
@@ -129,6 +156,21 @@ export const TunnelDetail: React.FC<TunnelDetailProps> = ({ tunnel, onBack, onRe
     setTimeout(() => setCopiedLink(false), 2000);
   };
 
+  const loadAWGConfig = async () => {
+    setShowAWGModal(true);
+    setAwgLoading(true);
+    try {
+      const res = await api.getAmneziaWGConfig(tunId);
+      if (res && res.config) {
+        setAwgConfigText(res.config);
+      }
+    } catch (err: any) {
+      alert(err.message || 'خطا در دریافت کانفیگ AmneziaWG');
+    } finally {
+      setAwgLoading(false);
+    }
+  };
+
   const handleCopyCmd = () => {
     if (!pairLink) return;
     const cmd = `zeroban pair "${pairLink}"`;
@@ -165,6 +207,25 @@ export const TunnelDetail: React.FC<TunnelDetailProps> = ({ tunnel, onBack, onRe
     }
   };
 
+  // Check Port Conflict on blur
+  const handleCheckEditPort = async (pStr: string) => {
+    const p = parseInt(pStr, 10);
+    if (!p || p < 1 || p > 65535) {
+      setEditPortWarning('');
+      return;
+    }
+    try {
+      const res = await api.checkPort(p, tunId);
+      if (res && res.in_use) {
+        setEditPortWarning(res.message || `هشدار: پورت ${p} ممکن است در سیستم یا تانل دیگری اشغال باشد.`);
+      } else {
+        setEditPortWarning('');
+      }
+    } catch {
+      setEditPortWarning('');
+    }
+  };
+
   // Open Edit Modal with current data
   const handleOpenEdit = () => {
     setEditName(tunName);
@@ -177,9 +238,40 @@ export const TunnelDetail: React.FC<TunnelDetailProps> = ({ tunnel, onBack, onRe
     setEditPort(String(tunPort));
     setEditMtu(String(tunMtu));
     setEditSni(tunSni);
+    setEditDecoyAddr((curTun as any).decoy_addr || (curTun as any).DecoyAddr || '');
+    setEditFecEnabled((curTun as any).fec_enabled ?? true);
+    setEditFecData(String((curTun as any).fec_data || 10));
+    setEditFecParity(String((curTun as any).fec_parity || 3));
+    setEditFecTimeoutMs(String((curTun as any).fec_timeout_ms || 10));
+    setEditEntropyMode((curTun as any).entropy_mode || 'gaming');
     setEditBackupMethod(tunBackupMethod);
     setEditEnabled(tunEnabled);
+    setEditPortWarning('');
     setEditError('');
+
+    // Populate forwarded ports string
+    if (forwards && forwards.length > 0) {
+      const fwdStr = forwards
+        .map((f) => (f.public_port === f.dest_port ? String(f.public_port) : `${f.public_port}:${f.dest_port}`))
+        .join(', ');
+      setEditForwardPorts(fwdStr);
+    } else {
+      setEditForwardPorts('');
+    }
+
+    // Populate auto restart
+    const ar = (curTun as any).auto_restart || 0;
+    if ([0, 30, 60, 120, 360, 600, 720, 1440].includes(ar)) {
+      setEditAutoRestartPreset(String(ar));
+      setEditCustomRestartHours('10');
+    } else if (ar > 0) {
+      setEditAutoRestartPreset('custom');
+      setEditCustomRestartHours(String(Math.round(ar / 60) || 10));
+    } else {
+      setEditAutoRestartPreset('0');
+      setEditCustomRestartHours('10');
+    }
+
     setShowEditModal(true);
   };
 
@@ -188,6 +280,15 @@ export const TunnelDetail: React.FC<TunnelDetailProps> = ({ tunnel, onBack, onRe
     e.preventDefault();
     setSavingEdit(true);
     setEditError('');
+
+    let restartMins = 0;
+    if (editAutoRestartPreset === 'custom') {
+      const h = parseFloat(editCustomRestartHours) || 0;
+      restartMins = Math.round(h * 60);
+    } else {
+      restartMins = parseInt(editAutoRestartPreset, 10) || 0;
+    }
+
     try {
       const updated = await api.updateTunnel(tunId, {
         name: editName.trim(),
@@ -199,8 +300,16 @@ export const TunnelDetail: React.FC<TunnelDetailProps> = ({ tunnel, onBack, onRe
         port: parseInt(editPort, 10) || tunPort,
         mtu: parseInt(editMtu, 10) || tunMtu,
         sni: editSni.trim(),
+        decoy_addr: editDecoyAddr.trim(),
         backup_method: (editBackupMethod as Method) || undefined,
         enabled: editEnabled,
+        auto_restart: restartMins,
+        forward_ports: editForwardPorts.trim() || undefined,
+        fec_enabled: editMethod === 'rudp-fec' ? editFecEnabled : undefined,
+        fec_data: editMethod === 'rudp-fec' ? (parseInt(editFecData, 10) || 10) : undefined,
+        fec_parity: editMethod === 'rudp-fec' ? (parseInt(editFecParity, 10) || 3) : undefined,
+        fec_timeout_ms: editMethod === 'rudp-fec' ? (parseInt(editFecTimeoutMs, 10) || 10) : undefined,
+        entropy_mode: editMethod === 'rudp-fec' ? editEntropyMode : undefined,
       });
       setCurTun(updated);
       setShowEditModal(false);
@@ -268,6 +377,8 @@ export const TunnelDetail: React.FC<TunnelDetailProps> = ({ tunnel, onBack, onRe
         return { label: 'UDP-AEAD (Anti-DPI)', color: 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20' };
       case 'wireguard':
         return { label: 'WireGuard Kernel', color: 'text-sky-400 bg-sky-500/10 border-sky-500/20' };
+      case 'amneziawg':
+        return { label: 'AmneziaWG (AWG)', color: 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20' };
       case '6to4':
         return { label: '6to4 (SIT+IPIP6)', color: 'text-indigo-400 bg-indigo-500/10 border-indigo-500/20' };
       case '6to4-gre':
@@ -368,15 +479,15 @@ export const TunnelDetail: React.FC<TunnelDetailProps> = ({ tunnel, onBack, onRe
 
       {/* Pairing Link Banner if generated */}
       {pairLink && (
-        <div className="p-5 rounded-2xl bg-[#0f172a] border border-cyan-500/40 space-y-4 shadow-xl">
+        <div className="p-5 rounded-2xl bg-white dark:bg-[#0f172a] border border-cyan-500/40 space-y-4 shadow-sm dark:shadow-xl">
           <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2 text-cyan-400">
+            <div className="flex items-center gap-2 text-cyan-600 dark:text-cyan-400">
               <Link2 className="w-5 h-5" />
-              <h4 className="text-sm font-bold text-slate-100">اطلاعات اتصال سرور مقابل (Pairing)</h4>
+              <h4 className="text-sm font-bold text-slate-900 dark:text-slate-100">اطلاعات اتصال سرور مقابل (Pairing)</h4>
             </div>
             <button
               onClick={() => setPairLink('')}
-              className="text-slate-400 hover:text-white p-1 rounded-lg hover:bg-slate-800 transition-colors"
+              className="text-slate-400 hover:text-slate-700 dark:hover:text-white p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
             >
               <X className="w-4 h-4" />
             </button>
@@ -384,14 +495,14 @@ export const TunnelDetail: React.FC<TunnelDetailProps> = ({ tunnel, onBack, onRe
 
           {/* Setup Link row */}
           <div className="space-y-1.5">
-            <label className="text-xs font-semibold text-slate-300">لینک پیوند برای وب پنل سرور دیگر:</label>
+            <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">لینک پیوند برای وب پنل سرور دیگر:</label>
             <div className="flex items-center gap-2">
               <input
                 type="text"
                 readOnly
                 dir="ltr"
                 value={pairLink}
-                className="flex-1 bg-[#131e36] border border-slate-700/80 rounded-xl px-3.5 py-2.5 font-mono text-xs text-cyan-300 select-all outline-none"
+                className="flex-1 bg-slate-50 dark:bg-[#131e36] border border-slate-300 dark:border-slate-700/80 rounded-xl px-3.5 py-2.5 font-mono text-xs text-cyan-700 dark:text-cyan-300 select-all outline-none"
               />
               <button
                 type="button"
@@ -406,23 +517,23 @@ export const TunnelDetail: React.FC<TunnelDetailProps> = ({ tunnel, onBack, onRe
 
           {/* CLI Command row */}
           <div className="space-y-1.5">
-            <label className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
-              <Terminal className="w-3.5 h-3.5 text-cyan-400" />
+            <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
+              <Terminal className="w-3.5 h-3.5 text-cyan-500 dark:text-cyan-400" />
               <span>دستور اجرای مستقیم در ترمینال لینوکس (Linux CLI):</span>
             </label>
             <div className="flex items-center gap-2">
               <div
                 dir="ltr"
-                className="flex-1 bg-black/60 border border-slate-700/80 rounded-xl px-3.5 py-2.5 font-mono text-xs text-slate-200 select-all overflow-x-auto whitespace-nowrap"
+                className="flex-1 bg-slate-100 dark:bg-black/60 border border-slate-300 dark:border-slate-700/80 rounded-xl px-3.5 py-2.5 font-mono text-xs text-slate-800 dark:text-slate-200 select-all overflow-x-auto whitespace-nowrap"
               >
                 zeroban pair "{pairLink}"
               </div>
               <button
                 type="button"
                 onClick={handleCopyCmd}
-                className="shrink-0 px-4 py-2.5 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 hover:text-white rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors shadow"
+                className="shrink-0 px-4 py-2.5 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:text-slate-900 dark:hover:text-white rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors shadow-sm"
               >
-                {copiedCmd ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
+                {copiedCmd ? <Check className="w-4 h-4 text-emerald-500" /> : <Copy className="w-4 h-4" />}
                 <span>{copiedCmd ? 'کپی شد!' : 'کپی دستور'}</span>
               </button>
             </div>
@@ -431,18 +542,18 @@ export const TunnelDetail: React.FC<TunnelDetailProps> = ({ tunnel, onBack, onRe
       )}
 
       {/* Main Info Card */}
-      <div className="bg-[#0f172a] border border-slate-800 p-6 rounded-2xl space-y-6 shadow-xl">
-        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pb-4 border-b border-slate-800/80">
+      <div className="bg-white dark:bg-[#0f172a] border border-slate-200 dark:border-slate-800 p-6 rounded-2xl space-y-6 shadow-sm dark:shadow-xl">
+        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pb-4 border-b border-slate-200 dark:border-slate-800/80">
           <div className="space-y-1.5">
             <div className="flex items-center gap-3">
-              <h2 className="text-xl font-bold text-slate-100 font-mono flex items-center gap-2">
+              <h2 className="text-xl font-bold text-slate-900 dark:text-slate-100 font-mono flex items-center gap-2">
                 <span>{tunName}</span>
               </h2>
               <span
                 className={`text-xs px-2.5 py-0.5 rounded-full font-semibold border ${
                   tunRole === 'iran'
-                    ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30'
-                    : 'bg-cyan-500/10 text-cyan-400 border-cyan-500/30'
+                    ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/30'
+                    : 'bg-cyan-500/10 text-cyan-600 dark:text-cyan-400 border-cyan-500/30'
                 }`}
               >
                 {tunRole === 'iran' ? 'سرور ایران' : 'سرور خارج'}
@@ -450,15 +561,15 @@ export const TunnelDetail: React.FC<TunnelDetailProps> = ({ tunnel, onBack, onRe
               <span
                 className={`text-xs px-2.5 py-0.5 rounded-full font-semibold border ${
                   tunEnabled
-                    ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
-                    : 'bg-slate-700/40 text-slate-400 border-slate-700'
+                    ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20'
+                    : 'bg-slate-200 dark:bg-slate-700/40 text-slate-600 dark:text-slate-400 border-slate-300 dark:border-slate-700'
                 }`}
               >
                 {tunEnabled ? 'فعال' : 'غیرفعال'}
               </span>
             </div>
-            <p className="text-xs text-slate-400 font-mono">
-              اینترفیس لینوکس: <span className="text-emerald-400">zb-{tunName}</span>
+            <p className="text-xs text-slate-500 dark:text-slate-400 font-mono">
+              اینترفیس لینوکس: <span className="text-emerald-600 dark:text-emerald-400">zb-{tunName}</span>
             </p>
           </div>
 
@@ -474,53 +585,214 @@ export const TunnelDetail: React.FC<TunnelDetailProps> = ({ tunnel, onBack, onRe
 
         {/* Configuration grid */}
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3.5 text-xs">
-          <div className="p-3.5 rounded-xl bg-[#131e36] border border-slate-800/80">
-            <span className="text-slate-400 block mb-1">نوع حامل (Carrier)</span>
+          <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-[#131e36] border border-slate-200 dark:border-slate-800/80">
+            <span className="text-slate-500 dark:text-slate-400 block mb-1">نوع حامل (Carrier)</span>
             <span className={`inline-block font-mono text-[11px] px-2 py-0.5 rounded-md border font-semibold ${badge.color}`}>
               {badge.label}
             </span>
           </div>
 
-          <div className="p-3.5 rounded-xl bg-[#131e36] border border-slate-800/80">
-            <span className="text-slate-400 block mb-1">ساب‌نت تانل</span>
-            <span className="font-mono text-slate-200 font-semibold">{tunSubnet}</span>
+          <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-[#131e36] border border-slate-200 dark:border-slate-800/80">
+            <span className="text-slate-500 dark:text-slate-400 block mb-1">ساب‌نت تانل</span>
+            <span className="font-mono text-slate-800 dark:text-slate-200 font-semibold">{tunSubnet}</span>
           </div>
 
-          <div className="p-3.5 rounded-xl bg-[#131e36] border border-slate-800/80">
-            <span className="text-slate-400 block mb-1">پورت ارتباطی</span>
-            <span className="font-mono text-slate-200 font-semibold">{tunPort}</span>
+          <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-[#131e36] border border-slate-200 dark:border-slate-800/80">
+            <span className="text-slate-500 dark:text-slate-400 block mb-1">پورت ارتباطی</span>
+            <span className="font-mono text-slate-800 dark:text-slate-200 font-semibold">{tunPort}</span>
           </div>
 
-          <div className="p-3.5 rounded-xl bg-[#131e36] border border-slate-800/80">
-            <span className="text-slate-400 block mb-1">سایز بسته (MTU)</span>
-            <span className="font-mono text-slate-200 font-semibold">{tunMtu}</span>
+          <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-[#131e36] border border-slate-200 dark:border-slate-800/80">
+            <span className="text-slate-500 dark:text-slate-400 block mb-1">سایز بسته (MTU)</span>
+            <span className="font-mono text-slate-800 dark:text-slate-200 font-semibold">{tunMtu}</span>
           </div>
 
-          <div className="p-3.5 rounded-xl bg-[#131e36] border border-slate-800/80">
-            <span className="text-slate-400 block mb-1">پروتکل جایگزین (Failover)</span>
-            <span className="font-mono text-slate-200 font-semibold">
+          <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-[#131e36] border border-slate-200 dark:border-slate-800/80">
+            <span className="text-slate-500 dark:text-slate-400 block mb-1">پروتکل جایگزین (Failover)</span>
+            <span className="font-mono text-slate-800 dark:text-slate-200 font-semibold">
               {tunBackupMethod || 'هیچ‌کدام'}
             </span>
           </div>
 
-          <div className="p-3.5 rounded-xl bg-[#131e36] border border-slate-800/80">
-            <span className="text-slate-400 block mb-1">دامنه SNI استتار</span>
-            <span className="font-mono text-slate-200 font-semibold truncate block">
+          <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-[#131e36] border border-slate-200 dark:border-slate-800/80">
+            <span className="text-slate-500 dark:text-slate-400 block mb-1">دامنه SNI استتار</span>
+            <span className="font-mono text-slate-800 dark:text-slate-200 font-semibold truncate block">
               {tunSni || 'پیش‌فرض'}
             </span>
           </div>
+
+          <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-[#131e36] border border-slate-200 dark:border-slate-800/80">
+            <span className="text-slate-500 dark:text-slate-400 block mb-1">استتار ضد فیلترینگ (Decoy)</span>
+            <span className="font-mono text-slate-800 dark:text-slate-200 font-semibold truncate block text-emerald-600 dark:text-emerald-400">
+              {(curTun as any).decoy_addr || (curTun as any).DecoyAddr ? `پروکسی: ${(curTun as any).decoy_addr || (curTun as any).DecoyAddr}` : 'پورتال داخلی (NovaEdge)'}
+            </span>
+          </div>
         </div>
+
+        {/* Live Traffic & Auto-Restart & Failover Overview */}
+        <div className="p-4 rounded-xl bg-slate-50/80 dark:bg-[#131e36]/70 border border-slate-200 dark:border-slate-800 space-y-3">
+          <div className="flex items-center justify-between">
+            <h4 className="text-xs font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
+              <Activity className="w-4 h-4 text-emerald-500" />
+              <span>آمار ترافیک مصرفی و وضعیت پایداری تانل</span>
+            </h4>
+            <span className="text-[10px] text-slate-400 font-mono">
+              ثبت‌شده از اینترفیس zb-{tunName}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+            {/* Download */}
+            <div className="p-3 rounded-lg bg-white dark:bg-[#0f172a] border border-slate-200 dark:border-slate-700/60 flex items-center gap-3">
+              <div className="w-8 h-8 rounded-lg bg-emerald-500/10 text-emerald-500 flex items-center justify-center shrink-0">
+                <ArrowDownCircle className="w-5 h-5" />
+              </div>
+              <div>
+                <span className="text-[11px] text-slate-500 dark:text-slate-400 block">حجم دریافت (دانلود / RX)</span>
+                <span className="font-mono font-bold text-sm text-slate-900 dark:text-slate-100">
+                  {formatBytes(curTun.rx_bytes)}
+                </span>
+              </div>
+            </div>
+
+            {/* Upload */}
+            <div className="p-3 rounded-lg bg-white dark:bg-[#0f172a] border border-slate-200 dark:border-slate-700/60 flex items-center gap-3">
+              <div className="w-8 h-8 rounded-lg bg-cyan-500/10 text-cyan-500 flex items-center justify-center shrink-0">
+                <ArrowUpCircle className="w-5 h-5" />
+              </div>
+              <div>
+                <span className="text-[11px] text-slate-500 dark:text-slate-400 block">حجم ارسال (آپلود / TX)</span>
+                <span className="font-mono font-bold text-sm text-slate-900 dark:text-slate-100">
+                  {formatBytes(curTun.tx_bytes)}
+                </span>
+              </div>
+            </div>
+
+            {/* Auto Restart */}
+            <div className="p-3 rounded-lg bg-white dark:bg-[#0f172a] border border-slate-200 dark:border-slate-700/60 flex items-center gap-3">
+              <div className="w-8 h-8 rounded-lg bg-amber-500/10 text-amber-500 flex items-center justify-center shrink-0">
+                <Clock className="w-5 h-5" />
+              </div>
+              <div>
+                <span className="text-[11px] text-slate-500 dark:text-slate-400 block">ری‌استارت دوره‌ای خودکار</span>
+                <span className="font-mono font-bold text-sm text-slate-900 dark:text-slate-100">
+                  {formatRestartInterval((curTun as any).auto_restart)}
+                </span>
+              </div>
+            </div>
+
+            {/* Failover Status */}
+            <div className="p-3 rounded-lg bg-white dark:bg-[#0f172a] border border-slate-200 dark:border-slate-700/60 flex items-center gap-3">
+              <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
+                tunBackupMethod ? 'bg-emerald-500/10 text-emerald-500' : 'bg-slate-500/10 text-slate-400'
+              }`}>
+                {tunBackupMethod ? <ShieldCheck className="w-5 h-5" /> : <ShieldAlert className="w-5 h-5" />}
+              </div>
+              <div>
+                <span className="text-[11px] text-slate-500 dark:text-slate-400 block">سیستم Failover خودکار</span>
+                <span className="font-mono font-bold text-xs text-slate-900 dark:text-slate-100">
+                  {tunBackupMethod ? `فعال (${tunBackupMethod})` : 'غیرفعال'}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {tunBackupMethod && (
+            <div className="text-[11px] text-slate-500 dark:text-slate-400 bg-emerald-500/5 border border-emerald-500/20 rounded-lg p-2.5 flex items-start gap-2">
+              <ShieldCheck className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
+              <span>
+                مکانیزم Failover: در صورتی که اتصال L1/L2 بیش از <strong>۴۵ ثانیه</strong> قطع شود یا ترافیکی عبور نکند، ایجنت به‌صورت خودکار هر دو سرور را به پروتکل <strong>{tunBackupMethod}</strong> سوئیچ می‌کند و سرویس موتور تانل را مجدداً راه‌اندازی می‌نماید. سیستم هر ۱ ساعت اتصال حامل اصلی را تست کرده و در صورت پایداری بازمی‌گردد.
+              </span>
+            </div>
+          )}
+        </div>
+
+        {/* AmneziaWG / WireGuard Obfuscation & Client Config */}
+        {(tunMethod === 'amneziawg' || tunMethod === 'wireguard') && (
+          <div className="mt-4 p-4 rounded-xl bg-gradient-to-r from-emerald-500/10 via-teal-500/10 to-sky-500/10 border border-emerald-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="space-y-1">
+              <div className="flex items-center gap-2">
+                <Shield className="w-4 h-4 text-emerald-500" />
+                <h4 className="text-sm font-bold text-slate-800 dark:text-slate-100">
+                  کانفیگ رسمی AmneziaWG (کلاینت ضد فیلترینگ DPI)
+                </h4>
+                <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 font-semibold border border-emerald-500/30">
+                  لایه ۳ وایرگارد
+                </span>
+              </div>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                این تانل از پکت‌های زباله (Junk) و هدرهای تصادفی (H1-H4) جهت دور زدن DPI استفاده می‌کند. فایل .conf آماده اتصال مستقیم در اپلیکیشن رسمی AmneziaWG است.
+              </p>
+            </div>
+            <button
+              onClick={loadAWGConfig}
+              className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center justify-center gap-2 transition-all shadow-md shadow-emerald-900/30 shrink-0"
+            >
+              <FileText className="w-4 h-4" />
+              <span>دریافت کانفیگ AmneziaWG (.conf)</span>
+            </button>
+          </div>
+        )}
+
+        {/* FEC & Gaming Optimizer Card */}
+        {(tunMethod === 'rudp-fec' || (curTun as any).fec_enabled) && (
+          <div className="mt-4 p-4 rounded-xl bg-gradient-to-r from-emerald-500/10 via-cyan-500/10 to-blue-500/10 border border-emerald-500/30 space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Gamepad2 className="w-5 h-5 text-emerald-500" />
+                <h4 className="text-sm font-bold text-slate-800 dark:text-slate-100">
+                  بهینه‌ساز پیشرفته گیمینگ و پکت‌لاس (Reed-Solomon RUDP-FEC)
+                </h4>
+                <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 font-semibold border border-emerald-500/30">
+                  Zero-RTT Recovery Active
+                </span>
+              </div>
+              <span className="text-xs text-slate-500 dark:text-slate-400 font-mono">
+                Reed-Solomon GF(2^8) Cauchy
+              </span>
+            </div>
+            <p className="text-xs text-slate-600 dark:text-slate-300">
+              این تانل بسته‌های مفقود را به صورت بلادرنگ و با تاخیر میکروثانیه‌ای بازسازی می‌کند. بسته‌های بازی آنلاین بدون بافرینگ و بدون ارسال مجدد (Zero Round-Trip) تحویل می‌شوند.
+            </p>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1 text-xs">
+              <div className="p-3 rounded-lg bg-white/70 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-800">
+                <span className="text-slate-500 dark:text-slate-400 block mb-0.5">نسبت دیتا / افزونگی</span>
+                <span className="font-mono font-bold text-slate-800 dark:text-slate-100">
+                  {(curTun as any).fec_data || 10} دیتا + {(curTun as any).fec_parity || 3} توازن
+                </span>
+              </div>
+              <div className="p-3 rounded-lg bg-white/70 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-800">
+                <span className="text-slate-500 dark:text-slate-400 block mb-0.5">حداکثر پکت‌لاس قابل نجات</span>
+                <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">
+                  تا {Math.round((((curTun as any).fec_parity || 3) / (((curTun as any).fec_data || 10) + ((curTun as any).fec_parity || 3))) * 100)}٪ پکت‌لاس لحظه‌ای
+                </span>
+              </div>
+              <div className="p-3 rounded-lg bg-white/70 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-800">
+                <span className="text-slate-500 dark:text-slate-400 block mb-0.5">تایمر تخلیه فوری</span>
+                <span className="font-mono font-bold text-slate-800 dark:text-slate-100">
+                  {(curTun as any).fec_timeout_ms || 10} میلی‌ثانیه (پینگ صفر)
+                </span>
+              </div>
+              <div className="p-3 rounded-lg bg-white/70 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-800">
+                <span className="text-slate-500 dark:text-slate-400 block mb-0.5">موتور آنتروپی ترافیک</span>
+                <span className="font-mono font-bold text-cyan-600 dark:text-cyan-400">
+                  {(curTun as any).entropy_mode || 'gaming'} (ضد DPI هوش مصنوعی)
+                </span>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Forwards on this Tunnel */}
-      <div className="bg-[#0f172a] border border-slate-800 p-6 rounded-2xl space-y-4 shadow-xl">
-        <div className="flex items-center justify-between pb-2 border-b border-slate-800/80">
+      <div className="bg-white dark:bg-[#0f172a] border border-slate-200 dark:border-slate-800 p-6 rounded-2xl space-y-4 shadow-sm dark:shadow-xl">
+        <div className="flex items-center justify-between pb-2 border-b border-slate-200 dark:border-slate-800/80">
           <div>
-            <h3 className="text-base font-bold text-slate-100 flex items-center gap-2">
-              <Activity className="w-4 h-4 text-emerald-400" />
+            <h3 className="text-base font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+              <Activity className="w-4 h-4 text-emerald-500 dark:text-emerald-400" />
               <span>فوروارد پورت‌های این تانل</span>
             </h3>
-            <p className="text-xs text-slate-400 mt-0.5">پورت‌هایی که ترافیک آن‌ها از طریق این تانل منتقل می‌شود.</p>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">پورت‌هایی که ترافیک آن‌ها از طریق این تانل منتقل می‌شود.</p>
           </div>
 
           <button
@@ -689,6 +961,7 @@ export const TunnelDetail: React.FC<TunnelDetailProps> = ({ tunnel, onBack, onRe
                       <option value="backpack">backpack (BackPack ضد اثر انگشت)</option>
                     </optgroup>
                     <optgroup label="تانل‌های لایه ۳ لینوکس (L3 Direct & Kernel)">
+                      <option value="amneziawg">amneziawg (AmneziaWG ضد فیلترینگ با هدرهای رندوم)</option>
                       <option value="wireguard">wireguard (کرنل ChaCha20-Poly1305)</option>
                       <option value="6to4">6to4 (SIT + IPIP6)</option>
                       <option value="6to4-gre">6to4-gre (SIT + IP6GRE)</option>
@@ -713,14 +986,29 @@ export const TunnelDetail: React.FC<TunnelDetailProps> = ({ tunnel, onBack, onRe
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">پورت ارتباطی حامل</label>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5 flex items-center justify-between">
+                    <span>پورت ارتباطی حامل</span>
+                    <span className="text-[10px] text-slate-500">پورت اصلی تانل</span>
+                  </label>
                   <input
                     type="number"
                     required
                     value={editPort}
-                    onChange={(e) => setEditPort(e.target.value)}
-                    className="w-full bg-slate-50 dark:bg-[#131e36] border border-slate-300 dark:border-slate-700/80 rounded-xl px-3 py-2 text-xs font-mono text-slate-800 dark:text-slate-200 focus:outline-none focus:border-emerald-500"
+                    onChange={(e) => {
+                      setEditPort(e.target.value);
+                      if (editPortWarning) setEditPortWarning('');
+                    }}
+                    onBlur={() => handleCheckEditPort(editPort)}
+                    className={`w-full bg-slate-50 dark:bg-[#131e36] border ${
+                      editPortWarning ? 'border-amber-500' : 'border-slate-300 dark:border-slate-700/80'
+                    } rounded-xl px-3 py-2 text-xs font-mono text-slate-800 dark:text-slate-200 focus:outline-none focus:border-emerald-500`}
                   />
+                  {editPortWarning && (
+                    <div className="mt-1 text-[11px] text-amber-500 flex items-center gap-1">
+                      <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                      <span>{editPortWarning}</span>
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -750,6 +1038,27 @@ export const TunnelDetail: React.FC<TunnelDetailProps> = ({ tunnel, onBack, onRe
                 </div>
               </div>
 
+              {/* Forward Ports */}
+              <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-[#131e36] border border-slate-200 dark:border-slate-700/70 space-y-1.5">
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 flex items-center justify-between">
+                  <span className="flex items-center gap-1.5">
+                    <Activity className="w-3.5 h-3.5 text-emerald-500" />
+                    <span>پورت‌های فوروارد شده (Forward Ports)</span>
+                  </span>
+                  <span className="text-[10px] text-slate-500">مثال: 443, 8080, 2053 یا 80:8080</span>
+                </label>
+                <input
+                  type="text"
+                  placeholder="443, 80, 2053, 8443 یا 80:8080"
+                  value={editForwardPorts}
+                  onChange={(e) => setEditForwardPorts(e.target.value)}
+                  className="w-full bg-white dark:bg-[#0f172a] border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-2 text-xs font-mono text-slate-800 dark:text-slate-200 focus:outline-none focus:border-emerald-500"
+                />
+                <p className="text-[11px] text-slate-500">
+                  پورت‌های ترافیک عبوری (کاربران) که روی این تانل فوروارد می‌شوند. ویرایش این فیلد، فورواردهای تانل را به صورت خودکار همگام می‌کند.
+                </p>
+              </div>
+
               {/* SNI: ONLY shown if protocol requires SNI */}
               {['rathole-tls', 'tls-rev', 'ws-cdn', 'rathole-ws', 'nginx-ws-decoy'].includes(editMethod) && (
                 <div>
@@ -766,14 +1075,157 @@ export const TunnelDetail: React.FC<TunnelDetailProps> = ({ tunnel, onBack, onRe
                 </div>
               )}
 
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">پروتکل جایگزین در صورت قطعی (Failover)</label>
+              {['rathole-tls', 'tls-rev', 'ws-cdn', 'rathole-ws', 'nginx-ws-decoy', 'rathole-noise', 'rathole-tcp', 'backhaul'].includes(editMethod) && (
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5 flex items-center justify-between">
+                    <span>آدرس وب استتار (Decoy Camouflage Proxy)</span>
+                    <span className="text-[10px] text-emerald-600 dark:text-emerald-400">خالی = پورتال ابری تعبیه‌شده</span>
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="خالی برای پورتال ابری تعبیه‌شده یا 127.0.0.1:80"
+                    value={editDecoyAddr}
+                    onChange={(e) => setEditDecoyAddr(e.target.value)}
+                    className="w-full bg-slate-50 dark:bg-[#131e36] border border-slate-300 dark:border-slate-700/80 rounded-xl px-3 py-2 text-xs font-mono text-slate-800 dark:text-slate-200 focus:outline-none focus:border-emerald-500"
+                  />
+                  <p className="text-[10px] text-slate-500 mt-1">
+                    در صورت فعال بودن، هرگونه پویش یا پروبینگ فیلترینگ به این آدرس هدایت شده یا پورتال شرکتی نمایش داده می‌شود.
+                  </p>
+                </div>
+              )}
+
+              {/* FEC & Gaming Optimizer Configuration */}
+              {editMethod === 'rudp-fec' && (
+                <div className="p-3.5 rounded-xl bg-gradient-to-r from-emerald-500/10 via-teal-500/10 to-sky-500/10 border border-emerald-500/30 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-bold text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
+                      <Gamepad2 className="w-4 h-4 text-emerald-500" />
+                      <span>بهینه‌ساز گیمینگ و پکت‌لاس (Reed-Solomon FEC & Entropy)</span>
+                    </label>
+                    <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 font-semibold border border-emerald-500/30">
+                      Zero-RTT Recovery
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-600 dark:text-slate-400">
+                    تصحیح خطای پیشگیرانه جهت بازسازی بلادرنگ بسته‌های مفقود بدون افزایش پینگ و شکل‌دهی آنتروپی ضد DPI
+                  </p>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => { setEditFecData('10'); setEditFecParity('3'); setEditFecTimeoutMs('10'); setEditEntropyMode('gaming'); }}
+                      className={`p-2 rounded-lg border text-right transition-all text-xs ${
+                        editFecData === '10' && editFecParity === '3' && editEntropyMode === 'gaming'
+                          ? 'bg-emerald-500/20 border-emerald-500 text-slate-900 dark:text-slate-100 font-bold'
+                          : 'bg-white/60 dark:bg-slate-900/60 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400'
+                      }`}
+                    >
+                      <div>متعادل (۱۰:۳)</div>
+                      <div className="text-[10px] text-emerald-600 dark:text-emerald-400 font-normal">بازیابی تا ۲۳٪</div>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { setEditFecData('10'); setEditFecParity('2'); setEditFecTimeoutMs('10'); setEditEntropyMode('gaming'); }}
+                      className={`p-2 rounded-lg border text-right transition-all text-xs ${
+                        editFecData === '10' && editFecParity === '2' && editEntropyMode === 'gaming'
+                          ? 'bg-emerald-500/20 border-emerald-500 text-slate-900 dark:text-slate-100 font-bold'
+                          : 'bg-white/60 dark:bg-slate-900/60 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400'
+                      }`}
+                    >
+                      <div>کم‌مصرف (۱۰:۲)</div>
+                      <div className="text-[10px] text-emerald-600 dark:text-emerald-400 font-normal">بازیابی تا ۱۶٪</div>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { setEditFecData('10'); setEditFecParity('5'); setEditFecTimeoutMs('15'); setEditEntropyMode('gaming'); }}
+                      className={`p-2 rounded-lg border text-right transition-all text-xs ${
+                        editFecData === '10' && editFecParity === '5'
+                          ? 'bg-emerald-500/20 border-emerald-500 text-slate-900 dark:text-slate-100 font-bold'
+                          : 'bg-white/60 dark:bg-slate-900/60 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400'
+                      }`}
+                    >
+                      <div>شدید (۱۰:۵)</div>
+                      <div className="text-[10px] text-emerald-600 dark:text-emerald-400 font-normal">بازیابی تا ۳۳٪</div>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { setEditFecData('10'); setEditFecParity('3'); setEditFecTimeoutMs('10'); setEditEntropyMode('max-stealth'); }}
+                      className={`p-2 rounded-lg border text-right transition-all text-xs ${
+                        editEntropyMode === 'max-stealth'
+                          ? 'bg-emerald-500/20 border-emerald-500 text-slate-900 dark:text-slate-100 font-bold'
+                          : 'bg-white/60 dark:bg-slate-900/60 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400'
+                      }`}
+                    >
+                      <div>Max-Stealth</div>
+                      <div className="text-[10px] text-emerald-600 dark:text-emerald-400 font-normal">آنتروپی عمیق</div>
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-1">
+                    <div>
+                      <label className="block text-[11px] font-medium text-slate-700 dark:text-slate-300 mb-1">بسته‌های دیتا</label>
+                      <input
+                        type="number"
+                        min="2"
+                        max="128"
+                        value={editFecData}
+                        onChange={(e) => setEditFecData(e.target.value)}
+                        className="w-full bg-white dark:bg-[#0f172a] border border-slate-300 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-800 dark:text-slate-200 font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-medium text-slate-700 dark:text-slate-300 mb-1">بسته‌های افزونگی</label>
+                      <input
+                        type="number"
+                        min="1"
+                        max="64"
+                        value={editFecParity}
+                        onChange={(e) => setEditFecParity(e.target.value)}
+                        className="w-full bg-white dark:bg-[#0f172a] border border-slate-300 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-800 dark:text-slate-200 font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-medium text-slate-700 dark:text-slate-300 mb-1">تایمر تخلیه (ms)</label>
+                      <input
+                        type="number"
+                        min="1"
+                        max="100"
+                        value={editFecTimeoutMs}
+                        onChange={(e) => setEditFecTimeoutMs(e.target.value)}
+                        className="w-full bg-white dark:bg-[#0f172a] border border-slate-300 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-800 dark:text-slate-200 font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-medium text-slate-700 dark:text-slate-300 mb-1">موتور آنتروپی</label>
+                      <select
+                        value={editEntropyMode}
+                        onChange={(e) => setEditEntropyMode(e.target.value)}
+                        className="w-full bg-white dark:bg-[#0f172a] border border-slate-300 dark:border-slate-700 rounded-lg px-2 py-1.5 text-xs text-slate-800 dark:text-slate-200 font-mono"
+                      >
+                        <option value="gaming">گیمینگ (Gaming)</option>
+                        <option value="balanced">متعادل (Balanced)</option>
+                        <option value="max-stealth">Max-Stealth</option>
+                      </select>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Failover Protocol */}
+              <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-[#131e36] border border-slate-200 dark:border-slate-700/70 space-y-1.5">
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 flex items-center justify-between">
+                  <span className="flex items-center gap-1.5">
+                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
+                    <span>پروتکل جایگزین در صورت قطعی (Failover Method)</span>
+                  </span>
+                  <span className="text-[10px] text-slate-500">پیش‌فرض: غیرفعال</span>
+                </label>
                 <select
                   value={editBackupMethod}
                   onChange={(e) => setEditBackupMethod(e.target.value)}
-                  className="w-full bg-slate-50 dark:bg-[#131e36] border border-slate-300 dark:border-slate-700/80 rounded-xl px-3 py-2 text-xs font-mono text-slate-800 dark:text-slate-200 focus:outline-none focus:border-emerald-500"
+                  className="w-full bg-white dark:bg-[#0f172a] border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-2 text-xs font-mono text-slate-800 dark:text-slate-200 focus:outline-none focus:border-emerald-500"
                 >
-                  <option value="">هیچ‌کدام (None)</option>
+                  <option value="">هیچ‌کدام (غیرفعال)</option>
                   <optgroup label="حامل‌های ضد فیلتر و رمزگذاری‌شده (Anti-DPI & Encrypted)">
                     <option value="rathole-noise">rathole-noise (Rathole Noise)</option>
                     <option value="rathole-tcp">rathole-tcp (Rathole TCP-Mux)</option>
@@ -785,6 +1237,7 @@ export const TunnelDetail: React.FC<TunnelDetailProps> = ({ tunnel, onBack, onRe
                     <option value="ss-aead">ss-aead (Shadowsocks 2022)</option>
                   </optgroup>
                   <optgroup label="تانل‌های لایه ۳ و ۲ (L3/L2 Direct & Kernel)">
+                    <option value="amneziawg">amneziawg (AmneziaWG)</option>
                     <option value="wireguard">wireguard (WireGuard kernel)</option>
                     <option value="6to4">6to4 (6to4)</option>
                     <option value="gre">gre (GRE proto 47)</option>
@@ -793,6 +1246,51 @@ export const TunnelDetail: React.FC<TunnelDetailProps> = ({ tunnel, onBack, onRe
                     <option value="eoip">eoip (EoIP)</option>
                   </optgroup>
                 </select>
+                <p className="text-[11px] text-slate-500">
+                  اگر حامل اصلی بیش از ۴۵ ثانیه پاسخگو نباشد، هر دو سرور به صورت خودکار به این حامل جایگزین سوئیچ می‌کنند.
+                </p>
+              </div>
+
+              {/* Scheduled Auto-Restart */}
+              <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-[#131e36] border border-slate-200 dark:border-slate-700/70 space-y-2">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
+                    <Clock className="w-3.5 h-3.5 text-amber-500" />
+                    <span>ری‌استارت دوره‌ای خودکار تانل</span>
+                  </label>
+                  <span className="text-[10px] text-slate-500">جلوگیری از افت سرعت با گذشت زمان</span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <select
+                    value={editAutoRestartPreset}
+                    onChange={(e) => setEditAutoRestartPreset(e.target.value)}
+                    className="bg-white dark:bg-[#0f172a] border border-slate-300 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-800 dark:text-slate-200 font-mono focus:outline-none focus:border-emerald-500"
+                  >
+                    <option value="0">غیرفعال (بدون ری‌استارت خودکار)</option>
+                    <option value="30">هر ۳۰ دقیقه</option>
+                    <option value="60">هر ۱ ساعت</option>
+                    <option value="120">هر ۲ ساعت</option>
+                    <option value="360">هر ۶ ساعت</option>
+                    <option value="600">هر ۱۰ ساعت (پیشنهادی)</option>
+                    <option value="720">هر ۱۲ ساعت</option>
+                    <option value="1440">هر ۲۴ ساعت (روزانه)</option>
+                    <option value="custom">زمان دلخواه (بر حسب ساعت)</option>
+                  </select>
+                  {editAutoRestartPreset === 'custom' && (
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="number"
+                        min="1"
+                        max="720"
+                        value={editCustomRestartHours}
+                        onChange={(e) => setEditCustomRestartHours(e.target.value)}
+                        placeholder="ساعت"
+                        className="w-full bg-white dark:bg-[#0f172a] border border-slate-300 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-800 dark:text-slate-200 font-mono focus:outline-none focus:border-emerald-500"
+                      />
+                      <span className="text-xs text-slate-500 whitespace-nowrap">ساعت</span>
+                    </div>
+                  )}
+                </div>
               </div>
 
               <div className="flex items-center gap-3 pt-1">
@@ -840,15 +1338,15 @@ export const TunnelDetail: React.FC<TunnelDetailProps> = ({ tunnel, onBack, onRe
       {/* Add Forward Modal */}
       {showAddFwdModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm animate-in fade-in">
-          <div className="bg-[#0f172a] border border-slate-700/80 rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-5">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-800">
-              <div className="flex items-center gap-2 text-emerald-400">
+          <div className="bg-white dark:bg-[#0f172a] border border-slate-200 dark:border-slate-700/80 rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-5">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
+              <div className="flex items-center gap-2 text-emerald-600 dark:text-emerald-400">
                 <Plus className="w-5 h-5" />
-                <h3 className="text-base font-bold text-slate-100">افزودن فوروارد پورت</h3>
+                <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">افزودن فوروارد پورت</h3>
               </div>
               <button
                 onClick={() => setShowAddFwdModal(false)}
-                className="text-slate-400 hover:text-white p-1 rounded-lg hover:bg-slate-800 transition-colors"
+                className="text-slate-400 hover:text-slate-700 dark:hover:text-white p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -857,47 +1355,47 @@ export const TunnelDetail: React.FC<TunnelDetailProps> = ({ tunnel, onBack, onRe
             <form onSubmit={handleAddForward} className="space-y-4">
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1.5">پورت ورودی (ایران)</label>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">پورت ورودی (ایران)</label>
                   <input
                     type="number"
                     required
                     placeholder="مثال: 443"
                     value={fwdPublicPort}
                     onChange={(e) => setFwdPublicPort(e.target.value)}
-                    className="w-full bg-[#131e36] border border-slate-700/80 rounded-xl px-3 py-2 text-xs font-mono text-slate-200 focus:outline-none focus:border-emerald-500"
+                    className="w-full bg-slate-50 dark:bg-[#131e36] border border-slate-300 dark:border-slate-700/80 rounded-xl px-3 py-2 text-xs font-mono text-slate-800 dark:text-slate-200 focus:outline-none focus:border-emerald-500"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1.5">پورت مقصد (خارج)</label>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">پورت مقصد (خارج)</label>
                   <input
                     type="number"
                     required
                     placeholder="پیش‌فرض = همان پورت"
                     value={fwdDestPort}
                     onChange={(e) => setFwdDestPort(e.target.value)}
-                    className="w-full bg-[#131e36] border border-slate-700/80 rounded-xl px-3 py-2 text-xs font-mono text-slate-200 focus:outline-none focus:border-emerald-500"
+                    className="w-full bg-slate-50 dark:bg-[#131e36] border border-slate-300 dark:border-slate-700/80 rounded-xl px-3 py-2 text-xs font-mono text-slate-800 dark:text-slate-200 focus:outline-none focus:border-emerald-500"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1.5">پروتکل</label>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">پروتکل</label>
                   <select
                     value={fwdProto}
                     onChange={(e) => setFwdProto(e.target.value as Proto)}
-                    className="w-full bg-[#131e36] border border-slate-700/80 rounded-xl px-3 py-2 text-xs font-mono text-slate-200 focus:outline-none focus:border-emerald-500"
+                    className="w-full bg-slate-50 dark:bg-[#131e36] border border-slate-300 dark:border-slate-700/80 rounded-xl px-3 py-2 text-xs font-mono text-slate-800 dark:text-slate-200 focus:outline-none focus:border-emerald-500"
                   >
                     <option value="tcp">TCP</option>
                     <option value="udp">UDP</option>
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1.5">حالت فوروارد</label>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">حالت فوروارد</label>
                   <select
                     value={fwdMode}
                     onChange={(e) => setFwdMode(e.target.value as ForwardMode)}
-                    className="w-full bg-[#131e36] border border-slate-700/80 rounded-xl px-3 py-2 text-xs font-mono text-slate-200 focus:outline-none focus:border-emerald-500"
+                    className="w-full bg-slate-50 dark:bg-[#131e36] border border-slate-300 dark:border-slate-700/80 rounded-xl px-3 py-2 text-xs font-mono text-slate-800 dark:text-slate-200 focus:outline-none focus:border-emerald-500"
                   >
                     <option value="preserve-ip">Preserve-IP (حفظ آی‌پی اصلی کاربر)</option>
                     <option value="snat">SNAT (فوروارد ساده NAT)</option>
@@ -906,17 +1404,17 @@ export const TunnelDetail: React.FC<TunnelDetailProps> = ({ tunnel, onBack, onRe
               </div>
 
               {fwdError && (
-                <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-400 text-xs flex items-center gap-2">
+                <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-500 dark:text-rose-400 text-xs flex items-center gap-2">
                   <AlertCircle className="w-4 h-4 shrink-0" />
                   <span>{fwdError}</span>
                 </div>
               )}
 
-              <div className="flex justify-end gap-3 pt-3 border-t border-slate-800">
+              <div className="flex justify-end gap-3 pt-3 border-t border-slate-200 dark:border-slate-800">
                 <button
                   type="button"
                   onClick={() => setShowAddFwdModal(false)}
-                  className="px-4 py-2 text-xs font-medium text-slate-300 hover:text-white rounded-xl border border-slate-700 hover:bg-slate-800/60"
+                  className="px-4 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white rounded-xl border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800/60"
                 >
                   انصراف
                 </button>
@@ -930,6 +1428,70 @@ export const TunnelDetail: React.FC<TunnelDetailProps> = ({ tunnel, onBack, onRe
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* AmneziaWG Config Modal */}
+      {showAWGModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-in fade-in duration-200">
+          <div className="bg-white dark:bg-[#0b1329] border border-slate-200 dark:border-slate-800 rounded-2xl p-6 max-w-lg w-full space-y-4 shadow-2xl relative">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
+              <div className="flex items-center gap-2">
+                <Shield className="w-5 h-5 text-emerald-500" />
+                <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
+                  کانفیگ کلاینت AmneziaWG
+                </h3>
+              </div>
+              <button
+                onClick={() => setShowAWGModal(false)}
+                className="text-slate-400 hover:text-slate-200 p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              متن کانفیگ زیر حاوی پارامترهای اختصاصی دور زدن فیلترینگ (Jc, S1, S2, H1-H4) است. آن را کپی کرده یا به صورت فایل zb-{tunName}.conf دانلود کنید و در اپلیکیشن رسمی <strong>AmneziaWG</strong> ایمپورت نمایید.
+            </p>
+
+            {awgLoading ? (
+              <div className="py-12 flex flex-col items-center justify-center gap-2 text-slate-400">
+                <RefreshCw className="w-6 h-6 animate-spin text-emerald-500" />
+                <span className="text-xs">در حال دریافت کانفیگ رمزگذاری‌شده...</span>
+              </div>
+            ) : (
+              <>
+                <div className="relative">
+                  <pre className="w-full h-56 p-3 rounded-xl bg-slate-900 text-emerald-400 font-mono text-xs overflow-auto border border-slate-800 dir-ltr text-left selection:bg-emerald-900 selection:text-white">
+                    {awgConfigText}
+                  </pre>
+                </div>
+
+                <div className="flex items-center justify-end gap-3 pt-2">
+                  <a
+                    href={`${api.getBaseUrl()}/api/tunnels/${tunId}/amneziawg-config?download=1`}
+                    download={`zb-${tunName}.conf`}
+                    className="px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 text-xs font-semibold flex items-center gap-1.5 transition-colors border border-slate-300 dark:border-slate-700"
+                  >
+                    <Download className="w-4 h-4" />
+                    <span>دانلود فایل (.conf)</span>
+                  </a>
+
+                  <button
+                    onClick={() => {
+                      navigator.clipboard.writeText(awgConfigText);
+                      setCopiedAWG(true);
+                      setTimeout(() => setCopiedAWG(false), 2000);
+                    }}
+                    className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center gap-1.5 transition-colors shadow-sm shadow-emerald-900/30"
+                  >
+                    {copiedAWG ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+                    <span>{copiedAWG ? 'کپی شد!' : 'کپی در کلیپ‌بورد'}</span>
+                  </button>
+                </div>
+              </>
+            )}
           </div>
         </div>
       )}

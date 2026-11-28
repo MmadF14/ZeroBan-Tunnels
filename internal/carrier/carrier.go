@@ -64,6 +64,7 @@ type Counters struct {
 	DecoyServed    uint64 `json:"decoy_served"`
 	PeerAddrChange uint64 `json:"peer_addr_change"`
 	HopSwitch      uint64 `json:"hop_switch"`
+	FECRecovered   uint64 `json:"fec_recovered"`
 }
 
 // Add returns a new Counters struct with the sum of c and other.
@@ -85,6 +86,7 @@ func (c Counters) Add(other Counters) Counters {
 		DecoyServed:    c.DecoyServed + other.DecoyServed,
 		PeerAddrChange: c.PeerAddrChange + other.PeerAddrChange,
 		HopSwitch:      c.HopSwitch + other.HopSwitch,
+		FECRecovered:   c.FECRecovered + other.FECRecovered,
 	}
 }
 
@@ -106,6 +108,7 @@ type AtomicCounters struct {
 	decoyServed    atomic.Uint64
 	peerAddrChange atomic.Uint64
 	hopSwitch      atomic.Uint64
+	fecRecovered   atomic.Uint64
 }
 
 // AddRx increments received packet and byte counters.
@@ -156,6 +159,12 @@ func (a *AtomicCounters) IncPeerAddrChange() { a.peerAddrChange.Add(1) }
 // IncHopSwitch increments the port hop switch counter.
 func (a *AtomicCounters) IncHopSwitch() { a.hopSwitch.Add(1) }
 
+// IncFECRecovered increments the FEC recovered packets counter.
+func (a *AtomicCounters) IncFECRecovered() { a.fecRecovered.Add(1) }
+
+// AddFECRecovered adds n to the FEC recovered packets counter.
+func (a *AtomicCounters) AddFECRecovered(n uint64) { a.fecRecovered.Add(n) }
+
 // Snapshot returns a copy of the current counter values.
 func (a *AtomicCounters) Snapshot() Counters {
 	return Counters{
@@ -175,5 +184,6 @@ func (a *AtomicCounters) Snapshot() Counters {
 		DecoyServed:    a.decoyServed.Load(),
 		PeerAddrChange: a.peerAddrChange.Load(),
 		HopSwitch:      a.hopSwitch.Load(),
+		FECRecovered:   a.fecRecovered.Load(),
 	}
 }

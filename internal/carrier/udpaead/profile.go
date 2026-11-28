@@ -12,10 +12,12 @@ import (
 
 // Supported framing profile names.
 const (
-	ProfilePlain = "plain"
-	ProfileQUIC  = "quic"
-	ProfileDTLS  = "dtls"
-	ProfileDNS   = "dns"
+	ProfilePlain         = "plain"
+	ProfileQUIC          = "quic"
+	ProfileDTLS          = "dtls"
+	ProfileDNS           = "dns"
+	ProfilePacketEntropy = "packet-entropy"
+	ProfileGaming        = "gaming"
 )
 
 var (
@@ -46,6 +48,10 @@ func NewProfile(name string, secret []byte) (Profile, error) {
 		return &dtlsProfile{}, nil
 	case ProfileDNS:
 		return &dnsProfile{}, nil
+	case ProfilePacketEntropy:
+		return &packetEntropyProfile{}, nil
+	case ProfileGaming:
+		return &gamingProfile{}, nil
 	default:
 		return nil, fmt.Errorf("udpaead: unknown profile %q", name)
 	}
@@ -163,6 +169,48 @@ func (p *dnsProfile) ValidateHeader(hdr []byte) error {
 	}
 	// Check standard query flags and questions count
 	if hdr[2] != 0x01 || hdr[3] != 0x00 || hdr[4] != 0x00 || hdr[5] != 0x01 {
+		return ErrInvalidHeader
+	}
+	return nil
+}
+
+// packetEntropyProfile injects high-entropy pseudorandom 8-byte headers to defeat ML-based traffic classification.
+type packetEntropyProfile struct{}
+
+func (p *packetEntropyProfile) Name() string     { return ProfilePacketEntropy }
+func (p *packetEntropyProfile) HeaderSize() int { return 8 }
+
+func (p *packetEntropyProfile) BuildHeader(dst []byte) ([]byte, error) {
+	var hdr [8]byte
+	if _, err := rand.Read(hdr[:]); err != nil {
+		return nil, fmt.Errorf("packet-entropy profile rand: %w", err)
+	}
+	return append(dst, hdr[:]...), nil
+}
+
+func (p *packetEntropyProfile) ValidateHeader(hdr []byte) error {
+	if len(hdr) != 8 {
+		return ErrInvalidHeader
+	}
+	return nil
+}
+
+// gamingProfile uses an ultra-compact 4-byte high-entropy header optimized for zero latency and low overhead.
+type gamingProfile struct{}
+
+func (g *gamingProfile) Name() string     { return ProfileGaming }
+func (g *gamingProfile) HeaderSize() int { return 4 }
+
+func (g *gamingProfile) BuildHeader(dst []byte) ([]byte, error) {
+	var hdr [4]byte
+	if _, err := rand.Read(hdr[:]); err != nil {
+		return nil, fmt.Errorf("gaming profile rand: %w", err)
+	}
+	return append(dst, hdr[:]...), nil
+}
+
+func (g *gamingProfile) ValidateHeader(hdr []byte) error {
+	if len(hdr) != 4 {
 		return ErrInvalidHeader
 	}
 	return nil

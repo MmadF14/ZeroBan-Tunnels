@@ -45,6 +45,12 @@ type Config struct {
 	HopRange          int
 	MaxClockSkew      time.Duration
 	ClockSkewFn       func() (time.Duration, error)
+	FECEnabled        bool
+	FECData           int
+	FECParity         int
+	FECTimeoutMS      int
+	FECAdaptive       bool
+	EntropyMode       string
 }
 
 // Carrier implements the encrypted UDP carrier with framing profiles.
@@ -57,6 +63,9 @@ type Carrier struct {
 	obfs    *seqObfuscator
 	sealer  *crypto.Sealer
 	opener  *crypto.Opener
+
+	fecEncoder *FECEncoder
+	fecDecoder *FECDecoder
 
 	connMu      sync.RWMutex
 	conn        *net.UDPConn
@@ -153,16 +162,46 @@ func New(cfg Config, log *slog.Logger) (*Carrier, error) {
 		return nil, fmt.Errorf("udpaead: init recv aead: %w", err)
 	}
 
+	var fecEnc *FECEncoder
+	var fecDec *FECDecoder
+	if cfg.FECEnabled {
+		flushDur := time.Duration(cfg.FECTimeoutMS) * time.Millisecond
+		if flushDur <= 0 {
+			flushDur = 10 * time.Millisecond
+		}
+		dShards := cfg.FECData
+		if dShards <= 0 {
+			dShards = 10
+		}
+		pShards := cfg.FECParity
+		if pShards <= 0 {
+			pShards = 3
+		}
+		var err error
+		fecEnc, err = NewFECEncoder(FECConfig{
+			DataShards:    dShards,
+			ParityShards:  pShards,
+			FlushInterval: flushDur,
+			Adaptive:      cfg.FECAdaptive,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("udpaead: init fec encoder: %w", err)
+		}
+		fecDec = NewFECDecoder()
+	}
+
 	c := &Carrier{
-		cfg:       cfg,
-		log:       tunnelLog,
-		rl:        logging.NewRateLimited(tunnelLog, cfg.RateLimitWindow),
-		profile:   prof,
-		obfs:      newSeqObfuscator(cfg.Secret),
-		sealer:    crypto.NewSealer(sendAEAD),
-		opener:    crypto.NewOpener(recvAEAD),
-		recvQueue: make(chan []byte, defaultRecvQueueSize),
-		closeChan: make(chan struct{}),
+		cfg:        cfg,
+		log:        tunnelLog,
+		rl:         logging.NewRateLimited(tunnelLog, cfg.RateLimitWindow),
+		profile:    prof,
+		obfs:       newSeqObfuscator(cfg.Secret),
+		sealer:     crypto.NewSealer(sendAEAD),
+		opener:     crypto.NewOpener(recvAEAD),
+		fecEncoder: fecEnc,
+		fecDecoder: fecDec,
+		recvQueue:  make(chan []byte, defaultRecvQueueSize),
+		closeChan:  make(chan struct{}),
 	}
 
 	initState := carrier.StateDown
@@ -258,6 +297,11 @@ func (c *Carrier) Start(ctx context.Context) error {
 		go c.hopLoop(ctx)
 	}
 
+	if c.fecEncoder != nil {
+		c.wg.Add(1)
+		go c.fecFlushLoop()
+	}
+
 	// Client sends initial keepalive immediately to establish NAT pinhole
 	// and allow Server to learn Client's address.
 	if !isServer {
@@ -280,6 +324,36 @@ func (c *Carrier) Send(pkt []byte) error {
 	}
 
 	padLen := c.calcDataPadding(len(pkt))
+
+	if c.fecEncoder != nil {
+		dataPkt, parityPkts, err := c.fecEncoder.Input(pkt)
+		if err != nil {
+			c.counters.IncQueueDrop()
+			return fmt.Errorf("udpaead fec input: %w", err)
+		}
+
+		pt, err := PackFECFrame(dataPkt, padLen)
+		if err != nil {
+			c.counters.IncQueueDrop()
+			return fmt.Errorf("udpaead pack fec data: %w", err)
+		}
+		if err := c.transmit(pt, remote); err != nil {
+			c.counters.IncQueueDrop()
+			return err
+		}
+		c.counters.AddTx(1, uint64(len(pkt)))
+
+		// Transmit any parity packets immediately
+		for _, pp := range parityPkts {
+			pPad := c.calcDataPadding(len(pp.Payload))
+			pPt, pErr := PackFECFrame(pp, pPad)
+			if pErr == nil {
+				_ = c.transmit(pPt, remote)
+			}
+		}
+		return nil
+	}
+
 	pt, err := packPlaintext(msgData, pkt, padLen)
 	if err != nil {
 		c.counters.IncQueueDrop()
@@ -504,6 +578,47 @@ func (c *Carrier) recvLoop(conn *net.UDPConn) {
 			}
 		}
 
+		// Check for FEC frame (msgFECData or msgFECParity)
+		if len(plaintext) > 0 && (plaintext[0] == msgFECData || plaintext[0] == msgFECParity) {
+			fecPkt, err := UnpackFECFrame(plaintext)
+			if err != nil {
+				c.counters.IncShortPacket()
+				continue
+			}
+
+			if c.fecDecoder != nil {
+				emitNow, recovered, err := c.fecDecoder.Input(fecPkt)
+				if err != nil {
+					c.rl.Log(slog.LevelWarn, "fec_decode_err", "fec decode error", "err", err.Error())
+					continue
+				}
+
+				if emitNow != nil {
+					cp := make([]byte, len(emitNow))
+					copy(cp, emitNow)
+					select {
+					case c.recvQueue <- cp:
+						c.counters.AddRx(1, uint64(len(cp)))
+					default:
+						c.counters.IncQueueDrop()
+					}
+				}
+
+				for _, rec := range recovered {
+					cp := make([]byte, len(rec))
+					copy(cp, rec)
+					select {
+					case c.recvQueue <- cp:
+						c.counters.AddRx(1, uint64(len(cp)))
+						c.counters.IncFECRecovered()
+					default:
+						c.counters.IncQueueDrop()
+					}
+				}
+			}
+			continue
+		}
+
 		msgType, payload, err := unpackPlaintext(plaintext)
 		if err != nil {
 			c.counters.IncShortPacket()
@@ -579,16 +694,54 @@ func (c *Carrier) deadPeerLoop() {
 	}
 }
 
+func (c *Carrier) fecFlushLoop() {
+	defer c.wg.Done()
+	flushDur := time.Duration(c.cfg.FECTimeoutMS) * time.Millisecond
+	if flushDur <= 0 {
+		flushDur = 10 * time.Millisecond
+	}
+	ticker := time.NewTicker(flushDur / 2)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-c.closeChan:
+			return
+		case <-ticker.C:
+			remote := c.getRemoteAddr()
+			if remote == nil {
+				continue
+			}
+			parityPkts := c.fecEncoder.CheckFlush()
+			for _, pp := range parityPkts {
+				pPad := c.calcDataPadding(len(pp.Payload))
+				pPt, pErr := PackFECFrame(pp, pPad)
+				if pErr == nil {
+					_ = c.transmit(pPt, remote)
+				}
+			}
+		}
+	}
+}
+
 func (c *Carrier) calcDataPadding(payLen int) int {
 	overhead := c.profile.HeaderSize() + 8 + 3 + crypto.Overhead
-	maxPad := c.cfg.MTU - (payLen + overhead)
-	if maxPad > 64 {
-		maxPad = 64
+	if c.fecEncoder != nil {
+		overhead += 7 // Extra FEC frame fields
 	}
+	maxPad := c.cfg.MTU - (payLen + overhead)
 	if maxPad <= 0 {
 		return 0
 	}
-	return randInt(0, maxPad)
+	return CalculateEntropyPadding(payLen+overhead, c.cfg.MTU, c.cfg.EntropyMode)
+}
+
+// FECRecovered returns total number of packets reconstructed from packet loss.
+func (c *Carrier) FECRecovered() uint64 {
+	if c.fecDecoder != nil {
+		return c.fecDecoder.RecoveredCount()
+	}
+	return 0
 }
 
 func randInt(min, max int) int {

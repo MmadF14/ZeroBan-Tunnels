@@ -9,11 +9,11 @@ export default {
     extend: {
       colors: {
         dark: {
-          bg: 'var(--zb-bg)',
-          surface: 'var(--zb-surface)',
-          card: 'var(--zb-card)',
-          border: 'var(--zb-border)',
-          muted: 'var(--zb-text-muted)'
+          bg: 'rgb(var(--zb-bg) / <alpha-value>)',
+          surface: 'rgb(var(--zb-surface) / <alpha-value>)',
+          card: 'rgb(var(--zb-card) / <alpha-value>)',
+          border: 'rgb(var(--zb-border) / <alpha-value>)',
+          muted: 'rgb(var(--zb-text-muted) / <alpha-value>)'
         },
         primary: {
           50: '#ecfdf5',

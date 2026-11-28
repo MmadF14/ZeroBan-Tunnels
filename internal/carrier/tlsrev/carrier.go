@@ -253,12 +253,13 @@ func (c *Carrier) handleIncomingStream(conn net.Conn) {
 	_ = conn.SetReadDeadline(time.Now().Add(c.cfg.AuthTimeout))
 
 	authBuf := make([]byte, authFrameSize)
-	if _, err := io.ReadFull(conn, authBuf); err != nil {
+	nRead, _ := io.ReadFull(conn, authBuf)
+	if nRead < authFrameSize {
 		c.counters.IncAuthFail()
 		c.counters.IncDecoyServed()
 		c.rl.Log(slog.LevelWarn, "auth_timeout", "auth frame missing/timeout, serving decoy",
-			logging.KeyPeer, conn.RemoteAddr().String(), logging.KeyReason, err.Error())
-		serveDecoy(conn, c.cfg.DecoyAddr)
+			logging.KeyPeer, conn.RemoteAddr().String())
+		serveDecoy(conn, authBuf[:nRead], c.cfg.DecoyAddr)
 		return
 	}
 
@@ -268,7 +269,7 @@ func (c *Carrier) handleIncomingStream(conn net.Conn) {
 		c.counters.IncDecoyServed()
 		c.rl.Log(slog.LevelWarn, "auth_invalid", "auth frame invalid, serving decoy",
 			logging.KeyPeer, conn.RemoteAddr().String(), logging.KeyReason, err.Error())
-		serveDecoy(conn, c.cfg.DecoyAddr)
+		serveDecoy(conn, authBuf, c.cfg.DecoyAddr)
 		return
 	}
 

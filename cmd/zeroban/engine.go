@@ -79,6 +79,7 @@ func runEngine(name string) error {
 	isKernel := false
 	switch t.EffectiveMethod() {
 	case config.MethodWireGuard,
+		config.MethodAmneziaWG,
 		config.Method6to4,
 		config.Method6to4GRE,
 		config.MethodSIT,
@@ -120,6 +121,15 @@ func runEngine(name string) error {
 			Secret:     t.Secret,
 			Subnet:     t.Subnet,
 			MTU:        t.MTU,
+			AWGJc:      t.AWGJc,
+			AWGJmin:    t.AWGJmin,
+			AWGJmax:    t.AWGJmax,
+			AWGS1:      t.AWGS1,
+			AWGS2:      t.AWGS2,
+			AWGH1:      t.AWGH1,
+			AWGH2:      t.AWGH2,
+			AWGH3:      t.AWGH3,
+			AWGH4:      t.AWGH4,
 		}, logger)
 		if err != nil {
 			return fmt.Errorf("create kernel carrier for %s: %w", t.Name, err)
@@ -152,14 +162,50 @@ func runEngine(name string) error {
 		if (t.EffectiveMethod() == config.MethodPacket || t.EffectiveMethod() == config.MethodBackPack) && profile == "" {
 			profile = "packet-entropy"
 		}
+		if t.EffectiveMethod() == config.MethodRUDPFEC && profile == "" {
+			profile = "gaming"
+		}
+		fecEnabled := t.FECEnabled
+		if t.EffectiveMethod() == config.MethodRUDPFEC || t.EffectiveMethod() == config.MethodKCPFEC {
+			fecEnabled = true
+		}
+		fecData := t.FECData
+		if fecData <= 0 {
+			fecData = 10
+		}
+		fecParity := t.FECParity
+		if fecParity <= 0 {
+			fecParity = 3
+		}
+		fecTimeout := t.FECTimeoutMS
+		if fecTimeout <= 0 {
+			fecTimeout = 10
+		}
+		entropyMode := t.EntropyMode
+		if entropyMode == "" {
+			if t.EffectiveMethod() == config.MethodRUDPFEC {
+				entropyMode = udpaead.EntropyModeGaming
+			} else if t.EffectiveMethod() == config.MethodPacket || t.EffectiveMethod() == config.MethodBackPack {
+				entropyMode = udpaead.EntropyModeMaxStealth
+			} else {
+				entropyMode = udpaead.EntropyModeBalanced
+			}
+		}
+
 		c, err = udpaead.New(udpaead.Config{
-			TunnelName: t.Name,
-			Role:       t.Role,
-			Profile:    profile,
-			IranAddr:   remoteAddr,
-			Port:       t.EffectivePort(),
-			Secret:     t.Secret,
-			MTU:        t.MTU,
+			TunnelName:   t.Name,
+			Role:         t.Role,
+			Profile:      profile,
+			IranAddr:     remoteAddr,
+			Port:         t.EffectivePort(),
+			Secret:       t.Secret,
+			MTU:          t.MTU,
+			FECEnabled:   fecEnabled,
+			FECData:      fecData,
+			FECParity:    fecParity,
+			FECTimeoutMS: fecTimeout,
+			FECAdaptive:  t.FECAdaptive,
+			EntropyMode:  entropyMode,
 		}, logger)
 	case config.MethodTLSRev, config.MethodGOSTGRPC:
 		c, err = tlsrev.New(tlsrev.Config{
@@ -170,6 +216,7 @@ func runEngine(name string) error {
 			Secret:     t.Secret,
 			SNI:        t.SNI,
 			Profile:    t.Profile,
+			DecoyAddr:  t.DecoyAddr,
 		}, logger)
 	case config.MethodWSCDN, config.MethodRatholeWS, config.MethodNginxWSDecoy:
 		profile := t.Profile
@@ -183,9 +230,11 @@ func runEngine(name string) error {
 			IranAddr:   remoteAddr,
 			Port:       t.EffectivePort(),
 			Secret:     t.Secret,
-			SNI:        t.SNI,
-			Profile:    profile,
-			UseTLS:     useTLS,
+			SNI:         t.SNI,
+			Profile:     profile,
+			UseTLS:      useTLS,
+			InsecureTLS: true,
+			DecoyAddr:   t.DecoyAddr,
 		}, logger)
 	case config.MethodSSAEAD:
 		c, err = ssaead.New(ssaead.Config{
@@ -214,6 +263,7 @@ func runEngine(name string) error {
 			Port:       t.EffectivePort(),
 			Secret:     t.Secret,
 			Profile:    profile,
+			DecoyAddr:  t.DecoyAddr,
 		}, logger)
 	default:
 		return fmt.Errorf("unsupported tunnel method: %s", t.Method)

@@ -631,3 +631,79 @@ func TestPortHop_ClockSkewGuard(t *testing.T) {
 		t.Fatalf("expected port hopping to resume once clock skew normalized, got %d", kharej.Counters().HopSwitch)
 	}
 }
+
+func TestUDPAEAD_Pair_FEC_Gaming(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	iranCfg := Config{
+		TunnelName:   "zb-iran",
+		Role:         config.RoleIran,
+		Profile:      ProfileGaming,
+		ListenAddr:   "127.0.0.1",
+		Port:         0,
+		Secret:       testSecret,
+		FECEnabled:   true,
+		FECData:      5,
+		FECParity:    2,
+		FECTimeoutMS: 10,
+		EntropyMode:  EntropyModeGaming,
+	}
+	iran, err := New(iranCfg, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := iran.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer iran.Close()
+
+	iranPort := iran.getConn().LocalAddr().(*net.UDPAddr).Port
+
+	kharejCfg := Config{
+		TunnelName:   "zb-kharej",
+		Role:         config.RoleKharej,
+		Profile:      ProfileGaming,
+		ListenAddr:   "127.0.0.1",
+		Port:         iranPort,
+		IranAddr:     "127.0.0.1",
+		Secret:       testSecret,
+		FECEnabled:   true,
+		FECData:      5,
+		FECParity:    2,
+		FECTimeoutMS: 10,
+		EntropyMode:  EntropyModeGaming,
+	}
+	kharej, err := New(kharejCfg, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := kharej.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer kharej.Close()
+
+	// Wait for peer discovery
+	time.Sleep(50 * time.Millisecond)
+
+	// Send 5 gaming packets from Kharej to Iran
+	for i := 1; i <= 5; i++ {
+		pkt := []byte(fmt.Sprintf("gaming-udp-packet-%d", i))
+		if err := kharej.Send(pkt); err != nil {
+			t.Fatalf("Send packet %d: %v", i, err)
+		}
+	}
+
+	// Verify Iran receives all 5 packets
+	buf := make([]byte, 1500)
+	for i := 1; i <= 5; i++ {
+		n, err := iran.Recv(buf)
+		if err != nil {
+			t.Fatalf("Recv %d: %v", i, err)
+		}
+		expected := fmt.Sprintf("gaming-udp-packet-%d", i)
+		if string(buf[:n]) != expected {
+			t.Fatalf("expected %q, got %q", expected, string(buf[:n]))
+		}
+	}
+}

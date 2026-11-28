@@ -1,4 +1,4 @@
-import { Tunnel, Forward, TunnelHealth, SystemEvent, PreviewResponse, ApplyResponse, VerifyResponse, PMTUResult, TCPResult, TracerouteHop, ClockSkewResult, BanReport, ConntrackStats, SoakResult, StartSoakRequest, Method, LoginResponse, BenchmarkReport } from '../types';
+import { Tunnel, Forward, TunnelHealth, SystemEvent, PreviewResponse, ApplyResponse, VerifyResponse, PMTUResult, TCPResult, TracerouteHop, ClockSkewResult, BanReport, ConntrackStats, SoakResult, StartSoakRequest, Method, LoginResponse, BenchmarkReport, CheckPortResponse } from '../types';
 
 function detectBaseUrl(): string {
   if (typeof window === 'undefined') return '';
@@ -137,11 +137,22 @@ class ApiClient {
     return this.request<{ link: string }>(`/api/tunnels/${id}/pair`);
   }
 
+  async getAmneziaWGConfig(id: number): Promise<{ tunnel: string; method: string; filename: string; config: string; params: any }> {
+    return this.request<{ tunnel: string; method: string; filename: string; config: string; params: any }>(`/api/tunnels/${id}/amneziawg-config`);
+  }
+
   async pairTunnel(link: string): Promise<Tunnel> {
     return this.request<Tunnel>('/api/tunnels/pair', {
       method: 'POST',
       body: JSON.stringify({ link }),
     });
+  }
+
+  // Port Conflict Check
+  async checkPort(port: number, excludeTunnelId?: number): Promise<CheckPortResponse> {
+    const q = new URLSearchParams({ port: String(port) });
+    if (excludeTunnelId) q.append('exclude_tunnel_id', String(excludeTunnelId));
+    return this.request<CheckPortResponse>(`/api/ports/check?${q.toString()}`);
   }
 
   // Forwards

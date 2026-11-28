@@ -33,6 +33,23 @@ type TunnelInput struct {
 	Enabled      *bool           `json:"enabled"`
 	BackupMethod config.Method   `json:"backup_method"`
 	BackupPort   int             `json:"backup_port"`
+	DecoyAddr    string          `json:"decoy_addr"`
+	AWGJc        int             `json:"awg_jc"`
+	AWGJmin      int             `json:"awg_jmin"`
+	AWGJmax      int             `json:"awg_jmax"`
+	AWGS1        int             `json:"awg_s1"`
+	AWGS2        int             `json:"awg_s2"`
+	AWGH1        uint32          `json:"awg_h1"`
+	AWGH2        uint32          `json:"awg_h2"`
+	AWGH3        uint32          `json:"awg_h3"`
+	AWGH4        uint32          `json:"awg_h4"`
+	FECEnabled   *bool           `json:"fec_enabled"`
+	FECData      int             `json:"fec_data"`
+	FECParity    int             `json:"fec_parity"`
+	FECTimeoutMS int             `json:"fec_timeout_ms"`
+	FECAdaptive  *bool           `json:"fec_adaptive"`
+	EntropyMode  string          `json:"entropy_mode"`
+	AutoRestart  int             `json:"auto_restart"`
 	ForwardPorts string          `json:"forward_ports"`
 }
 
@@ -149,6 +166,7 @@ func (in *TunnelInput) ToTunnel(ctx context.Context, st *store.Store) (*config.T
 		Enabled:      true,
 		BackupMethod: in.BackupMethod,
 		BackupPort:   in.BackupPort,
+		DecoyAddr:    strings.TrimSpace(in.DecoyAddr),
 	}
 
 	if in.Enabled != nil {
@@ -163,6 +181,10 @@ func (in *TunnelInput) ToTunnel(ctx context.Context, st *store.Store) (*config.T
 	if t.BackupMethod != "" && !config.ValidMethod(t.BackupMethod) {
 		t.BackupMethod = ""
 	}
+	if t.BackupMethod != "" && t.BackupPort <= 0 {
+		t.BackupPort = t.Port
+	}
+	t.AutoRestart = in.AutoRestart
 	if t.Port <= 0 {
 		t.Port = 55443
 	}
@@ -244,6 +266,30 @@ func (in *TunnelInput) ToTunnel(ctx context.Context, st *store.Store) (*config.T
 		return nil, nil, err
 	}
 	t.Secret = sec
+	t.AWGJc = in.AWGJc
+	t.AWGJmin = in.AWGJmin
+	t.AWGJmax = in.AWGJmax
+	t.AWGS1 = in.AWGS1
+	t.AWGS2 = in.AWGS2
+	t.AWGH1 = in.AWGH1
+	t.AWGH2 = in.AWGH2
+	t.AWGH3 = in.AWGH3
+	t.AWGH4 = in.AWGH4
+
+	if in.FECEnabled != nil {
+		t.FECEnabled = *in.FECEnabled
+	} else if in.Method == config.MethodRUDPFEC || in.Method == config.MethodKCPFEC {
+		t.FECEnabled = true
+	}
+	t.FECData = in.FECData
+	t.FECParity = in.FECParity
+	t.FECTimeoutMS = in.FECTimeoutMS
+	if in.FECAdaptive != nil {
+		t.FECAdaptive = *in.FECAdaptive
+	} else {
+		t.FECAdaptive = true
+	}
+	t.EntropyMode = in.EntropyMode
 
 	specs := ParsePortForwardSpecs(in.ForwardPorts)
 	return t, specs, nil

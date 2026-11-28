@@ -197,6 +197,145 @@ func TestCarrier_EndToEnd(t *testing.T) {
 	}
 }
 
+func TestCarrier_EndToEnd_TLS(t *testing.T) {
+	secret := make([]byte, config.SecretSize)
+	for i := range secret {
+		secret[i] = byte(i + 1)
+	}
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := ln.Addr().(*net.TCPAddr).Port
+	_ = ln.Close()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	// 1. Iran (Server with TLS)
+	srvCarrier, err := New(Config{
+		TunnelName: "zb-tls-test",
+		Role:       config.RoleIran,
+		Port:       port,
+		ListenAddr: "127.0.0.1",
+		Secret:     secret,
+		Path:       "/zb-stream",
+		UseTLS:     true,
+	}, nil)
+	if err != nil {
+		t.Fatalf("create server carrier: %v", err)
+	}
+	defer srvCarrier.Close()
+
+	if err := srvCarrier.Start(ctx); err != nil {
+		t.Fatalf("start server carrier: %v", err)
+	}
+
+	// 2. Kharej (Client with TLS)
+	clientCarrier, err := New(Config{
+		TunnelName: "zb-tls-test",
+		Role:       config.RoleKharej,
+		IranAddr:   "127.0.0.1",
+		Port:       port,
+		Secret:     secret,
+		Path:       "/zb-stream",
+		UseTLS:     true,
+		SNI:        "speedtest.net",
+	}, nil)
+	if err != nil {
+		t.Fatalf("create client carrier: %v", err)
+	}
+	defer clientCarrier.Close()
+
+	if err := clientCarrier.Start(ctx); err != nil {
+		t.Fatalf("start client carrier: %v", err)
+	}
+
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if srvCarrier.State() == carrier.StateUp && clientCarrier.State() == carrier.StateUp {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+
+	if srvCarrier.State() != carrier.StateUp || clientCarrier.State() != carrier.StateUp {
+		t.Fatalf("carriers did not reach up state with TLS: srv=%s, client=%s", srvCarrier.State(), clientCarrier.State())
+	}
+}
+
+func TestCarrier_EndToEnd_TLS_Direct(t *testing.T) {
+	secret := make([]byte, config.SecretSize)
+	for i := range secret {
+		secret[i] = byte(i + 1)
+	}
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := ln.Addr().(*net.TCPAddr).Port
+	_ = ln.Close()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	// In DIRECT mode:
+	// Kharej is the Server listening on port
+	kharejCarrier, err := New(Config{
+		TunnelName: "zb-tls-direct",
+		Role:       config.RoleKharej,
+		Port:       port,
+		ListenAddr: "127.0.0.1",
+		Secret:     secret,
+		Profile:    "direct",
+		Path:       "/zb-stream",
+		UseTLS:     true,
+	}, nil)
+	if err != nil {
+		t.Fatalf("create kharej direct carrier: %v", err)
+	}
+	defer kharejCarrier.Close()
+
+	if err := kharejCarrier.Start(ctx); err != nil {
+		t.Fatalf("start kharej direct carrier: %v", err)
+	}
+
+	// Iran is the Client dialing Kharej
+	iranCarrier, err := New(Config{
+		TunnelName: "zb-tls-direct",
+		Role:       config.RoleIran,
+		IranAddr:   "127.0.0.1", // In direct mode on Iran, IranAddr holds remote Kharej target host
+		Port:       port,
+		Secret:     secret,
+		Profile:    "direct",
+		Path:       "/zb-stream",
+		UseTLS:     true,
+		SNI:        "speedtest.net",
+	}, nil)
+	if err != nil {
+		t.Fatalf("create iran direct carrier: %v", err)
+	}
+	defer iranCarrier.Close()
+
+	if err := iranCarrier.Start(ctx); err != nil {
+		t.Fatalf("start iran direct carrier: %v", err)
+	}
+
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if kharejCarrier.State() == carrier.StateUp && iranCarrier.State() == carrier.StateUp {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+
+	if kharejCarrier.State() != carrier.StateUp || iranCarrier.State() != carrier.StateUp {
+		t.Fatalf("direct carriers did not reach up state with TLS: kharej=%s, iran=%s", kharejCarrier.State(), iranCarrier.State())
+	}
+}
+
 func TestCarrier_DecoyOnProbe(t *testing.T) {
 	secret := make([]byte, config.SecretSize)
 

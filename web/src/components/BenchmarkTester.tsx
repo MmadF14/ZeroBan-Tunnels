@@ -174,10 +174,14 @@ export const BenchmarkTester: React.FC<BenchmarkTesterProps> = ({ onSelectForTun
   };
 
   // Protocol categorization
-  const isAntiDpi = (m: string) => ['rathole-noise', 'rathole-tls', 'tls-rev', 'ws-cdn', 'ss-aead'].includes(m);
-  const isTcp = (m: string) => ['rathole-tcp', 'rathole-ws', 'rathole'].includes(m);
-  const isUdp = (m: string) => ['udp-aead', 'rudp-fec', 'wireguard'].includes(m);
-  const isKernel = (m: string) => ['vxlan', 'gre', '6to4', 'ipip', 'eoip', 'xfrm-ipsec', 'sit'].includes(m);
+  const isAntiDpi = (m: string) =>
+    ['rathole-noise', 'rathole-tls', 'tls-rev', 'ws-cdn', 'ss-aead', 'nginx-ws-decoy', 'amneziawg', 'backhaul', 'packet', 'backpack'].includes(m);
+  const isTcp = (m: string) =>
+    ['rathole-tcp', 'rathole-ws', 'rathole', 'backhaul', 'gost-grpc'].includes(m);
+  const isUdp = (m: string) =>
+    ['udp-aead', 'rudp-fec', 'amneziawg', 'wireguard', 'packet', 'backpack', 'kcp-fec', 'gost-quic'].includes(m);
+  const isKernel = (m: string) =>
+    ['vxlan', 'gre', '6to4', 'ipip', 'eoip', 'xfrm-ipsec', 'sit', '6to4-gre', 'ip6gre', 'ipip6', 'ip6ip6', 'fou-gre', 'gue-ipip', 'ecmp-lanes', 'gretap', 'ip6gretap'].includes(m);
 
   // Filtered and sorted results
   const getFilteredResults = (results: BenchmarkProtocolResult[]) => {
@@ -269,13 +273,13 @@ export const BenchmarkTester: React.FC<BenchmarkTesterProps> = ({ onSelectForTun
       {/* Role View: Iran Server */}
       {roleTab === 'iran' && (
         <div className="space-y-6">
-          <div className="bg-[#0f172a] border border-slate-800 p-6 rounded-2xl shadow-xl space-y-5">
-            <div className="border-b border-slate-800 pb-3">
-              <h4 className="text-sm font-bold text-slate-100 flex items-center gap-2">
-                <Server className="w-4 h-4 text-emerald-400" />
+          <div className="bg-white dark:bg-[#0f172a] border border-slate-200 dark:border-slate-800 p-6 rounded-2xl shadow-sm dark:shadow-xl space-y-5">
+            <div className="border-b border-slate-200 dark:border-slate-800 pb-3">
+              <h4 className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                <Server className="w-4 h-4 text-emerald-500 dark:text-emerald-400" />
                 <span>مرحله ۱: دریافت پیوند سنجش از سرور ایران</span>
               </h4>
-              <p className="text-xs text-slate-400 mt-1">
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
                 تنظیمات سرور ایران را تایید کرده و پیوند سنجش را کپی کنید تا در وب پنل سرور خارج وارد نمایید.
               </p>
             </div>
@@ -283,7 +287,7 @@ export const BenchmarkTester: React.FC<BenchmarkTesterProps> = ({ onSelectForTun
             <form onSubmit={handleGenerateToken} className="space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div className="sm:col-span-2">
-                  <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
                     آدرس آی‌پی عمومی یا دامنه سرور ایران (خالی = تشخیص خودکار)
                   </label>
                   <input
@@ -291,12 +295,12 @@ export const BenchmarkTester: React.FC<BenchmarkTesterProps> = ({ onSelectForTun
                     placeholder="مثال: 198.51.100.25 یا my-server.com"
                     value={iranAddrInput}
                     onChange={(e) => setIranAddrInput(e.target.value)}
-                    className="w-full bg-[#131e36] border border-slate-700/80 rounded-xl px-3.5 py-2.5 text-xs font-mono text-slate-200 focus:outline-none focus:border-emerald-500"
+                    className="w-full bg-slate-50 dark:bg-[#131e36] border border-slate-300 dark:border-slate-700/80 rounded-xl px-3.5 py-2.5 text-xs font-mono text-slate-800 dark:text-slate-200 focus:outline-none focus:border-emerald-500"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
                     پورت وب پنل سرور
                   </label>
                   <input
@@ -304,7 +308,7 @@ export const BenchmarkTester: React.FC<BenchmarkTesterProps> = ({ onSelectForTun
                     placeholder="8443"
                     value={iranPortInput}
                     onChange={(e) => setIranPortInput(e.target.value)}
-                    className="w-full bg-[#131e36] border border-slate-700/80 rounded-xl px-3.5 py-2.5 text-xs font-mono text-slate-200 focus:outline-none focus:border-emerald-500"
+                    className="w-full bg-slate-50 dark:bg-[#131e36] border border-slate-300 dark:border-slate-700/80 rounded-xl px-3.5 py-2.5 text-xs font-mono text-slate-800 dark:text-slate-200 focus:outline-none focus:border-emerald-500"
                   />
                 </div>
               </div>
@@ -323,8 +327,8 @@ export const BenchmarkTester: React.FC<BenchmarkTesterProps> = ({ onSelectForTun
 
             {/* Generated Link Display */}
             {generatedLink && (
-              <div className="p-4 rounded-xl bg-[#131e36] border border-emerald-500/30 space-y-3 animate-in fade-in">
-                <label className="text-xs font-semibold text-emerald-300 block">
+              <div className="p-4 rounded-xl bg-slate-50 dark:bg-[#131e36] border border-emerald-500/30 space-y-3 animate-in fade-in">
+                <label className="text-xs font-semibold text-emerald-700 dark:text-emerald-300 block">
                   پیوند سنجش اختصاصی تولید شد (اعتبار: ۳۰ دقیقه):
                 </label>
                 <div className="flex items-center gap-2">
@@ -333,7 +337,7 @@ export const BenchmarkTester: React.FC<BenchmarkTesterProps> = ({ onSelectForTun
                     readOnly
                     dir="ltr"
                     value={generatedLink}
-                    className="flex-1 bg-black/60 border border-slate-700 rounded-xl px-3.5 py-2.5 text-xs font-mono text-emerald-300 select-all outline-none"
+                    className="flex-1 bg-white dark:bg-black/60 border border-slate-300 dark:border-slate-700 rounded-xl px-3.5 py-2.5 text-xs font-mono text-emerald-700 dark:text-emerald-300 select-all outline-none"
                   />
                   <button
                     type="button"
@@ -344,7 +348,7 @@ export const BenchmarkTester: React.FC<BenchmarkTesterProps> = ({ onSelectForTun
                     <span>{copiedLink ? 'کپی شد!' : 'کپی پیوند'}</span>
                   </button>
                 </div>
-                <p className="text-[11px] text-slate-400">
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
                   این پیوند را در سرور خارج (تب «سرور خارج») وارد کرده و دکمه شروع تست را بزنید. نتایج به صورت خودکار به همین صفحه بازمی‌گردد.
                 </p>
               </div>
@@ -353,20 +357,20 @@ export const BenchmarkTester: React.FC<BenchmarkTesterProps> = ({ onSelectForTun
 
           {/* Quick Create Tunnel Prompt on Server Iran if report exists */}
           {benchmarkReport && benchmarkReport.best_method && (
-            <div className="p-5 rounded-2xl bg-gradient-to-r from-emerald-950/40 via-[#0f172a] to-emerald-950/30 border border-emerald-500/40 shadow-xl flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+            <div className="p-5 rounded-2xl bg-emerald-50/70 dark:bg-gradient-to-r dark:from-emerald-950/40 dark:via-[#0f172a] dark:to-emerald-950/30 border border-emerald-500/30 dark:border-emerald-500/40 shadow-sm dark:shadow-xl flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
               <div className="space-y-1">
                 <div className="flex items-center gap-2">
-                  <Sparkles className="w-5 h-5 text-emerald-400" />
-                  <span className="text-xs font-bold text-emerald-400">گزارش سنجش دریافت شده از سرور خارج</span>
+                  <Sparkles className="w-5 h-5 text-emerald-500 dark:text-emerald-400" />
+                  <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400">گزارش سنجش دریافت شده از سرور خارج</span>
                 </div>
-                <h4 className="text-sm font-bold text-slate-100 font-sans">
+                <h4 className="text-sm font-bold text-slate-900 dark:text-slate-100 font-sans">
                   بهترین پروتکل ارزیابی‌شده:{' '}
-                  <span className="font-mono text-emerald-400">{benchmarkReport.best_method.toUpperCase()}</span>{' '}
-                  <span className="font-sans text-slate-300">
+                  <span className="font-mono text-emerald-600 dark:text-emerald-400">{benchmarkReport.best_method.toUpperCase()}</span>{' '}
+                  <span className="font-sans text-slate-600 dark:text-slate-300">
                     ({benchmarkReport.best_direction === 'reverse' ? 'معکوس / Reverse' : 'مستقیم / Direct'})
                   </span>
                 </h4>
-                <p className="text-[11px] text-slate-400">
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
                   سرور خارج این پروتکل را به عنوان پایدارترین مسیر ضد فیلتر و پرسرعت شناسایی کرد.
                 </p>
               </div>
@@ -380,7 +384,7 @@ export const BenchmarkTester: React.FC<BenchmarkTesterProps> = ({ onSelectForTun
                     benchmarkReport.kharej_addr || benchmarkReport.iran_addr,
                     'iran'
                   )}
-                  className="shrink-0 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center gap-2 transition-all shadow-lg shadow-emerald-900/30"
+                  className="shrink-0 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center gap-2 transition-all shadow-md shadow-emerald-900/30"
                 >
                   <Plus className="w-4 h-4" />
                   <span>ساخت سریع تانل با این پروتکل روی سرور ایران</span>
@@ -393,20 +397,20 @@ export const BenchmarkTester: React.FC<BenchmarkTesterProps> = ({ onSelectForTun
 
       {/* Role View: Kharej Server */}
       {roleTab === 'kharej' && (
-        <div className="bg-[#0f172a] border border-slate-800 p-6 rounded-2xl shadow-xl space-y-6">
-          <div className="border-b border-slate-800 pb-3">
-            <h4 className="text-sm font-bold text-slate-100 flex items-center gap-2">
-              <Gauge className="w-4 h-4 text-cyan-400" />
+        <div className="bg-white dark:bg-[#0f172a] border border-slate-200 dark:border-slate-800 p-6 rounded-2xl shadow-sm dark:shadow-xl space-y-6">
+          <div className="border-b border-slate-200 dark:border-slate-800 pb-3">
+            <h4 className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+              <Gauge className="w-4 h-4 text-cyan-500 dark:text-cyan-400" />
               <span>مرحله ۲: شروع تست هماهنگ و سنجش پروتکل‌ها</span>
             </h4>
-            <p className="text-xs text-slate-400 mt-1">
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
               پیوند سنجش دریافتی از سرور ایران (`zb-test://...`) یا آدرس مستقیم IP:Port را وارد کنید.
             </p>
           </div>
 
           <form onSubmit={handleRunBenchmark} className="space-y-4">
             <div>
-              <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
                 پیوند سنجش سرور ایران (zb-test://...) یا IP:Port
               </label>
               <input
@@ -415,7 +419,7 @@ export const BenchmarkTester: React.FC<BenchmarkTesterProps> = ({ onSelectForTun
                 placeholder="zb-test://ey... یا 198.51.100.25:8443"
                 value={testLinkInput}
                 onChange={(e) => setTestLinkInput(e.target.value)}
-                className="w-full bg-[#131e36] border border-slate-700/80 rounded-xl px-3.5 py-2.5 text-xs font-mono text-slate-200 focus:outline-none focus:border-cyan-500"
+                className="w-full bg-slate-50 dark:bg-[#131e36] border border-slate-300 dark:border-slate-700/80 rounded-xl px-3.5 py-2.5 text-xs font-mono text-slate-800 dark:text-slate-200 focus:outline-none focus:border-cyan-500"
               />
             </div>
 
@@ -435,7 +439,7 @@ export const BenchmarkTester: React.FC<BenchmarkTesterProps> = ({ onSelectForTun
             </div>
 
             {benchError && (
-              <div className="p-3 bg-rose-500/10 border border-rose-500/20 rounded-xl text-xs text-rose-400 flex items-center gap-2">
+              <div className="p-3 bg-rose-500/10 border border-rose-500/20 rounded-xl text-xs text-rose-500 dark:text-rose-400 flex items-center gap-2">
                 <AlertTriangle className="w-4 h-4 shrink-0" />
                 <span>{benchError}</span>
               </div>
@@ -444,23 +448,23 @@ export const BenchmarkTester: React.FC<BenchmarkTesterProps> = ({ onSelectForTun
 
           {/* Active Live Testing Status - replaces old results during benchmark */}
           {runningBenchmark && (
-            <div className="p-8 text-center bg-gradient-to-b from-[#131e36] to-[#090d16] border border-cyan-500/40 rounded-2xl space-y-4 shadow-2xl relative overflow-hidden">
+            <div className="p-8 text-center bg-slate-50 dark:bg-gradient-to-b dark:from-[#131e36] dark:to-[#090d16] border border-cyan-500/40 rounded-2xl space-y-4 shadow-sm dark:shadow-2xl relative overflow-hidden">
               <div className="absolute inset-0 bg-cyan-500/5 animate-pulse" />
               <div className="relative">
-                <div className="w-16 h-16 rounded-full bg-cyan-500/10 border border-cyan-500/30 flex items-center justify-center mx-auto text-cyan-400">
+                <div className="w-16 h-16 rounded-full bg-cyan-500/10 border border-cyan-500/30 flex items-center justify-center mx-auto text-cyan-500 dark:text-cyan-400">
                   <RefreshCw className="w-8 h-8 animate-spin" />
                 </div>
               </div>
               <div className="relative space-y-1.5 max-w-md mx-auto">
-                <h5 className="text-base font-bold text-slate-100 flex items-center justify-center gap-2">
-                  <Activity className="w-4 h-4 text-cyan-400 animate-pulse" />
+                <h5 className="text-base font-bold text-slate-900 dark:text-slate-100 flex items-center justify-center gap-2">
+                  <Activity className="w-4 h-4 text-cyan-500 dark:text-cyan-400 animate-pulse" />
                   <span>در حال انجام سنجش زنده بین دو سرور...</span>
                 </h5>
-                <p className="text-xs text-slate-400 leading-relaxed">
+                <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
                   پروب بلادرنگ ۳۲ مسیر ارتباطی (معکوس و مستقیم)، اندازه‌گیری دقیق پینگ و جیتر، بررسی فیلترینگ هوشمند DPI، و تست انفجار پهنای باند موازی.
                 </p>
-                <div className="pt-2 flex items-center justify-center gap-1.5 text-[11px] text-cyan-300 font-mono">
-                  <span className="inline-block w-2 h-2 rounded-full bg-cyan-400 animate-ping" />
+                <div className="pt-2 flex items-center justify-center gap-1.5 text-[11px] text-cyan-600 dark:text-cyan-300 font-mono">
+                  <span className="inline-block w-2 h-2 rounded-full bg-cyan-500 animate-ping" />
                   <span>نتایج به محض اتمام به صورت زنده نمایش داده خواهند شد...</span>
                 </div>
               </div>
@@ -475,53 +479,53 @@ export const BenchmarkTester: React.FC<BenchmarkTesterProps> = ({ onSelectForTun
           {/* Report Summary Card */}
           <div className={`p-4 rounded-xl border flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 ${
             benchmarkReport.best_method
-              ? 'bg-gradient-to-r from-emerald-950/40 via-slate-900 to-cyan-950/40 border-emerald-500/30'
-              : 'bg-rose-950/20 border-rose-500/30'
+              ? 'bg-slate-50 dark:bg-gradient-to-r dark:from-emerald-950/40 dark:via-slate-900 dark:to-cyan-950/40 border-slate-200 dark:border-emerald-500/30 shadow-sm'
+              : 'bg-rose-50 dark:bg-rose-950/20 border-rose-200 dark:border-rose-500/30'
           }`}>
             <div className="flex items-center gap-3">
               <div className={`w-10 h-10 rounded-xl border flex items-center justify-center ${
                 benchmarkReport.best_method
-                  ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400'
-                  : 'bg-rose-500/10 border-rose-500/30 text-rose-400'
+                  ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-500 dark:text-emerald-400'
+                  : 'bg-rose-500/10 border-rose-500/30 text-rose-500 dark:text-rose-400'
               }`}>
                 {benchmarkReport.best_method ? <Sparkles className="w-5 h-5" /> : <AlertTriangle className="w-5 h-5" />}
               </div>
               <div>
-                <span className="text-[11px] text-slate-400 block">
+                <span className="text-[11px] text-slate-500 dark:text-slate-400 block">
                   {benchmarkReport.best_method ? 'بهترین پروتکل پیشنهادی برای این دو سرور:' : 'نتیجه ارزیابی اتصال:'}
                 </span>
                 {benchmarkReport.best_method ? (
-                  <h4 className="text-sm font-bold text-emerald-400 font-sans">
+                  <h4 className="text-sm font-bold text-emerald-600 dark:text-emerald-400 font-sans">
                     <span className="font-mono">{benchmarkReport.best_method.toUpperCase()}</span>{' '}
-                    <span className="text-slate-300 font-medium">
+                    <span className="text-slate-600 dark:text-slate-300 font-medium">
                       ({benchmarkReport.best_direction === 'reverse' ? 'معکوس / Reverse' : 'مستقیم / Direct'})
                     </span>
                   </h4>
                 ) : (
-                  <h4 className="text-sm font-bold text-rose-400 font-sans">
+                  <h4 className="text-sm font-bold text-rose-600 dark:text-rose-400 font-sans">
                     عدم برقراری ارتباط (سرور مقابل روی پورت مشخص‌شده پاسخ نداد)
                   </h4>
                 )}
               </div>
             </div>
 
-            <div className="flex items-center gap-4 text-xs font-sans text-slate-300">
+            <div className="flex items-center gap-4 text-xs font-sans text-slate-600 dark:text-slate-300">
               <div>
                 <span className="text-slate-500 block text-[10px]">سرور مقصد:</span>
-                <span className="font-mono text-slate-200">{benchmarkReport.iran_addr}</span>
+                <span className="font-mono text-slate-800 dark:text-slate-200 font-semibold">{benchmarkReport.iran_addr}</span>
               </div>
               <div>
                 <span className="text-slate-500 block text-[10px]">زمان سنجش:</span>
-                <span className="font-mono text-slate-200">{benchmarkReport.duration_ms} ms</span>
+                <span className="font-mono text-slate-800 dark:text-slate-200 font-semibold">{benchmarkReport.duration_ms} ms</span>
               </div>
             </div>
           </div>
 
           {/* Filtering and Sorting Toolbar */}
-          <div className="bg-[#0f172a] border border-slate-800 p-4 rounded-xl flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+          <div className="bg-white dark:bg-[#0f172a] border border-slate-200 dark:border-slate-800 p-4 rounded-xl flex flex-col md:flex-row items-start md:items-center justify-between gap-4 shadow-sm">
             <div className="flex flex-wrap items-center gap-2 text-xs">
-              <div className="flex items-center gap-1.5 text-slate-400 ml-2">
-                <Filter className="w-3.5 h-3.5 text-cyan-400" />
+              <div className="flex items-center gap-1.5 text-slate-500 dark:text-slate-400 ml-2">
+                <Filter className="w-3.5 h-3.5 text-cyan-500 dark:text-cyan-400" />
                 <span>جهت:</span>
               </div>
               {(['all', 'reverse', 'direct'] as DirectionFilter[]).map((d) => (
@@ -531,17 +535,17 @@ export const BenchmarkTester: React.FC<BenchmarkTesterProps> = ({ onSelectForTun
                   onClick={() => setDirectionFilter(d)}
                   className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-colors ${
                     directionFilter === d
-                      ? 'bg-cyan-600 text-white font-bold'
-                      : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                      ? 'bg-cyan-600 text-white font-bold shadow-sm'
+                      : 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-transparent'
                   }`}
                 >
                   {d === 'all' ? 'همه جهت‌ها' : d === 'reverse' ? 'معکوس (Reverse)' : 'مستقیم (Direct)'}
                 </button>
               ))}
 
-              <div className="h-4 w-px bg-slate-700 mx-1 hidden sm:block" />
+              <div className="h-4 w-px bg-slate-300 dark:bg-slate-700 mx-1 hidden sm:block" />
 
-              <div className="flex items-center gap-1.5 text-slate-400 ml-1">
+              <div className="flex items-center gap-1.5 text-slate-500 dark:text-slate-400 ml-1">
                 <span>دسته:</span>
               </div>
               {(['all', 'anti-dpi', 'tcp', 'udp', 'kernel'] as CategoryFilter[]).map((cat) => (
@@ -551,8 +555,8 @@ export const BenchmarkTester: React.FC<BenchmarkTesterProps> = ({ onSelectForTun
                   onClick={() => setCategoryFilter(cat)}
                   className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-colors ${
                     categoryFilter === cat
-                      ? 'bg-emerald-600 text-white font-bold'
-                      : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                      ? 'bg-emerald-600 text-white font-bold shadow-sm'
+                      : 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-transparent'
                   }`}
                 >
                   {cat === 'all'
@@ -569,14 +573,14 @@ export const BenchmarkTester: React.FC<BenchmarkTesterProps> = ({ onSelectForTun
             </div>
 
             <div className="flex items-center gap-2 text-xs w-full md:w-auto justify-end">
-              <div className="flex items-center gap-1.5 text-slate-400">
-                <ArrowUpDown className="w-3.5 h-3.5 text-amber-400" />
+              <div className="flex items-center gap-1.5 text-slate-500 dark:text-slate-400">
+                <ArrowUpDown className="w-3.5 h-3.5 text-amber-500 dark:text-amber-400" />
                 <span>سورت:</span>
               </div>
               <select
                 value={sortFilter}
                 onChange={(e) => setSortFilter(e.target.value as SortFilter)}
-                className="bg-[#131e36] border border-slate-700 rounded-lg px-2.5 py-1 text-xs text-slate-200 outline-none focus:border-cyan-500"
+                className="bg-slate-50 dark:bg-[#131e36] border border-slate-300 dark:border-slate-700 rounded-lg px-2.5 py-1 text-xs text-slate-800 dark:text-slate-200 outline-none focus:border-cyan-500"
               >
                 <option value="recommended">امتیاز پیشنهادی سیستم</option>
                 <option value="latency">کمترین پینگ (Latency)</option>
@@ -587,10 +591,10 @@ export const BenchmarkTester: React.FC<BenchmarkTesterProps> = ({ onSelectForTun
           </div>
 
           {/* Protocol Comparison Table */}
-          <div className="overflow-x-auto rounded-xl border border-slate-800 bg-[#0f172a]">
+          <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0f172a] shadow-sm">
             <table className="w-full text-right text-xs">
               <thead>
-                <tr className="bg-slate-900/80 border-b border-slate-800 text-slate-400">
+                <tr className="bg-slate-50 dark:bg-slate-900/80 border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400">
                   <th className="py-3 px-3.5">امتیاز</th>
                   <th className="py-3 px-3.5">پروتکل حامل</th>
                   <th className="py-3 px-3.5">جهت اتصال</th>
@@ -602,13 +606,13 @@ export const BenchmarkTester: React.FC<BenchmarkTesterProps> = ({ onSelectForTun
                   <th className="py-3 px-3.5 text-center">اقدام</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-800/60 font-sans">
+              <tbody className="divide-y divide-slate-200 dark:divide-slate-800/60 font-sans">
                 {getFilteredResults(benchmarkReport.results).map((r, idx) => {
                   const isBest = r.method === benchmarkReport.best_method && r.direction === benchmarkReport.best_direction;
                   return (
                     <tr
                       key={idx}
-                      className={`transition-colors hover:bg-slate-800/40 ${
+                      className={`transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/40 ${
                         isBest ? 'bg-emerald-500/10' : ''
                       }`}
                     >
@@ -617,50 +621,50 @@ export const BenchmarkTester: React.FC<BenchmarkTesterProps> = ({ onSelectForTun
                           {r.grade}
                         </span>
                       </td>
-                      <td className="py-3 px-3.5 font-bold text-slate-100 font-sans">
+                      <td className="py-3 px-3.5 font-bold text-slate-900 dark:text-slate-100 font-sans">
                         <div className="flex items-center gap-1.5">
-                          {isBest && <Sparkles className="w-3.5 h-3.5 text-emerald-400 shrink-0" />}
+                          {isBest && <Sparkles className="w-3.5 h-3.5 text-emerald-500 dark:text-emerald-400 shrink-0" />}
                           <span>{r.name}</span>
                         </div>
                       </td>
-                      <td className="py-3 px-3.5 text-slate-400 font-sans text-xs">
+                      <td className="py-3 px-3.5 text-slate-500 dark:text-slate-400 font-sans text-xs">
                         {r.direction === 'reverse' ? 'معکوس (Reverse)' : 'مستقیم (Direct)'}
                       </td>
-                      <td className="py-3 px-3.5 text-slate-200">
+                      <td className="py-3 px-3.5 text-slate-800 dark:text-slate-200">
                         {r.status === 'blocked' || r.status === 'failed' ? (
-                          <span className="text-rose-400 font-sans font-bold">
+                          <span className="text-rose-500 dark:text-rose-400 font-sans font-bold">
                             {r.status === 'failed' ? 'خطای پیش‌نیاز' : 'مسدود'}
                           </span>
                         ) : (
                           <span className="font-mono">{r.latency_ms} ms</span>
                         )}
                       </td>
-                      <td className="py-3 px-3.5 text-slate-400 font-mono">
+                      <td className="py-3 px-3.5 text-slate-500 dark:text-slate-400 font-mono">
                         {r.status === 'blocked' || r.status === 'failed' ? '-' : `${r.jitter_ms} ms`}
                       </td>
                       <td className="py-3 px-3.5 font-mono">
                         {r.status === 'blocked' || r.status === 'failed' ? (
-                          <span className="text-rose-400">100%</span>
+                          <span className="text-rose-500 dark:text-rose-400">100%</span>
                         ) : (
-                          <span className={r.loss_percent > 2 ? 'text-amber-400' : 'text-emerald-400'}>
+                          <span className={r.loss_percent > 2 ? 'text-amber-500 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400'}>
                             {r.loss_percent}%
                           </span>
                         )}
                       </td>
-                      <td className="py-3 px-3.5 font-semibold text-cyan-400 font-mono">
+                      <td className="py-3 px-3.5 font-semibold text-cyan-600 dark:text-cyan-400 font-mono">
                         {r.status === 'blocked' || r.status === 'failed' ? '-' : (
                           r.speed_mbps >= 1000 
                             ? `${(r.speed_mbps / 1000).toFixed(2)} Gbps` 
                             : `${r.speed_mbps.toFixed(0)} Mbps`
                         )}
                       </td>
-                      <td className="py-3 px-3.5 font-sans text-slate-300 text-xs max-w-xs leading-relaxed">
-                        <div className="font-medium text-slate-200">{r.recommendation}</div>
+                      <td className="py-3 px-3.5 font-sans text-slate-700 dark:text-slate-300 text-xs max-w-xs leading-relaxed">
+                        <div className="font-medium text-slate-800 dark:text-slate-200">{r.recommendation}</div>
                         {r.detail && (
                           <div className={`text-xs font-sans mt-1 px-2.5 py-1 rounded-lg border leading-relaxed ${
                             r.status === 'blocked' || r.status === 'failed'
-                              ? 'text-rose-400 bg-rose-500/10 border-rose-500/20'
-                              : 'text-slate-300 bg-slate-800/80 border-slate-700/60'
+                              ? 'text-rose-500 dark:text-rose-400 bg-rose-500/10 border-rose-500/20'
+                              : 'text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800/80 border-slate-200 dark:border-slate-700/60'
                           }`}>
                             {r.detail}
                           </div>
@@ -674,14 +678,14 @@ export const BenchmarkTester: React.FC<BenchmarkTesterProps> = ({ onSelectForTun
                             className={`px-3 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 mx-auto transition-all ${
                               isBest
                                 ? 'bg-emerald-600 hover:bg-emerald-500 text-white shadow-md shadow-emerald-900/30'
-                                : 'bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700'
+                                : 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700'
                             }`}
                           >
                             <Plus className="w-3.5 h-3.5" />
                             <span>ایجاد تانل</span>
                           </button>
                         ) : (
-                          <span className="text-slate-600 text-[11px]">-</span>
+                          <span className="text-slate-400 dark:text-slate-600 text-[11px]">-</span>
                         )}
                       </td>
                     </tr>

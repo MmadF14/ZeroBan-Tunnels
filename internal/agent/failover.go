@@ -123,7 +123,7 @@ func (f *FailoverManager) CheckTunnelsOnce(ctx context.Context) error {
 			continue
 		}
 
-		hasBackupMethod := t.BackupMethod != "" && t.BackupPort > 0
+		hasBackupMethod := t.BackupMethod != ""
 		hasSpareAddrs := len(t.SpareAddrs) > 0
 
 		if !hasBackupMethod && !hasSpareAddrs {

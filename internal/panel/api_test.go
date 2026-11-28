@@ -418,6 +418,7 @@ func TestKernelTunnelsCRUD(t *testing.T) {
 
 	kernelMethods := []config.Method{
 		config.MethodWireGuard,
+		config.MethodAmneziaWG,
 		config.Method6to4,
 		config.MethodGRE,
 		config.MethodVXLAN,
@@ -431,7 +432,7 @@ func TestKernelTunnelsCRUD(t *testing.T) {
 			Method:       m,
 			IranAddr:     "198.51.100.5",
 			Port:         50000 + i,
-			ForwardPorts: "80, 443",
+			ForwardPorts: fmt.Sprintf("%d, %d", 8080+i*2, 8081+i*2),
 		}
 
 		rec := authReq(http.MethodPost, "/api/tunnels", tunInput)
@@ -925,6 +926,74 @@ func TestBenchmarkAPI(t *testing.T) {
 	}
 	if tok.IranAddr != "127.0.0.1" || tok.Port != 8443 {
 		t.Errorf("unexpected decoded token: %+v", tok)
+	}
+}
+
+func TestGetAmneziaWGConfig(t *testing.T) {
+	srv, _ := setupTestServer(t, "")
+	router := srv.Router()
+	session, err := srv.sessionMgr.CreateSession("admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	authReq := func(method, path string, body any) *httptest.ResponseRecorder {
+		var buf bytes.Buffer
+		if body != nil {
+			_ = json.NewEncoder(&buf).Encode(body)
+		}
+		req := httptest.NewRequest(method, path, &buf)
+		req.Header.Set("Authorization", "Bearer "+session.Token)
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		return rec
+	}
+
+	tunInput := TunnelInput{
+		Name:     "test-awg",
+		Role:     config.RoleKharej,
+		Method:   config.MethodAmneziaWG,
+		IranAddr: "198.51.100.10",
+		Port:     51820,
+	}
+	rec := authReq(http.MethodPost, "/api/tunnels", tunInput)
+
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create tunnel failed: %d: %s", rec.Code, rec.Body.String())
+	}
+
+	var created config.Tunnel
+	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
+		t.Fatalf("unmarshal created tunnel: %v", err)
+	}
+
+	// 1. Fetch JSON config
+	getRec := authReq(http.MethodGet, fmt.Sprintf("/api/tunnels/%d/amneziawg-config", created.ID), nil)
+
+	if getRec.Code != http.StatusOK {
+		t.Fatalf("get awg config failed: %d: %s", getRec.Code, getRec.Body.String())
+	}
+
+	var resp struct {
+		Tunnel   string `json:"tunnel"`
+		Filename string `json:"filename"`
+		Config   string `json:"config"`
+	}
+	if err := json.Unmarshal(getRec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("unmarshal awg config response: %v", err)
+	}
+	if !strings.Contains(resp.Config, "[Interface]") || !strings.Contains(resp.Config, "Jc =") || !strings.Contains(resp.Config, "H1 =") {
+		t.Fatalf("config missing expected AWG fields:\n%s", resp.Config)
+	}
+
+	// 2. Fetch raw download config
+	dlRec := authReq(http.MethodGet, fmt.Sprintf("/api/tunnels/%d/amneziawg-config?download=1", created.ID), nil)
+
+	if dlRec.Code != http.StatusOK {
+		t.Fatalf("download awg config failed: %d", dlRec.Code)
+	}
+	if !strings.Contains(dlRec.Body.String(), "[Interface]") {
+		t.Fatalf("downloaded config missing [Interface]: %s", dlRec.Body.String())
 	}
 }
 

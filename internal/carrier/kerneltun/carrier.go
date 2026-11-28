@@ -19,8 +19,8 @@ import (
 	"golang.org/x/crypto/curve25519"
 )
 
-// deriveWGKey derives a Curve25519 private and public keypair for WireGuard deterministically.
-func deriveWGKey(secret []byte, role string) (string, string) {
+// DeriveWGKey derives a Curve25519 private and public keypair for WireGuard/AmneziaWG deterministically.
+func DeriveWGKey(secret []byte, role string) (string, string) {
 	mac := hmac.New(sha256.New, secret)
 	mac.Write([]byte("zeroban-wireguard-key-v1:" + role))
 	derived := mac.Sum(nil)
@@ -50,6 +50,16 @@ type Config struct {
 	Secret     []byte
 	Subnet     string
 	MTU        int
+	// AWG obfuscation parameters
+	AWGJc   int
+	AWGJmin int
+	AWGJmax int
+	AWGS1   int
+	AWGS2   int
+	AWGH1   uint32
+	AWGH2   uint32
+	AWGH3   uint32
+	AWGH4   uint32
 }
 
 // Carrier implements carrier.Carrier for Linux kernel tunnels
@@ -106,6 +116,39 @@ func (c *Carrier) State() carrier.State {
 // Counters returns current counters for the carrier.
 func (c *Carrier) Counters() carrier.Counters {
 	return c.counters.Snapshot()
+}
+
+// AWGParams returns the effective AmneziaWG obfuscation parameters.
+func (c *Carrier) AWGParams() AWGParams {
+	p := DeriveAWGParams(c.cfg.Secret)
+	if c.cfg.AWGJc > 0 {
+		p.Jc = c.cfg.AWGJc
+	}
+	if c.cfg.AWGJmin > 0 {
+		p.Jmin = c.cfg.AWGJmin
+	}
+	if c.cfg.AWGJmax > 0 {
+		p.Jmax = c.cfg.AWGJmax
+	}
+	if c.cfg.AWGS1 > 0 {
+		p.S1 = c.cfg.AWGS1
+	}
+	if c.cfg.AWGS2 > 0 {
+		p.S2 = c.cfg.AWGS2
+	}
+	if c.cfg.AWGH1 > 0 {
+		p.H1 = c.cfg.AWGH1
+	}
+	if c.cfg.AWGH2 > 0 {
+		p.H2 = c.cfg.AWGH2
+	}
+	if c.cfg.AWGH3 > 0 {
+		p.H3 = c.cfg.AWGH3
+	}
+	if c.cfg.AWGH4 > 0 {
+		p.H4 = c.cfg.AWGH4
+	}
+	return p
 }
 
 // Start configures the kernel tunnel interface and transitions to StateUp.
@@ -173,14 +216,14 @@ func (c *Carrier) setupLinuxTunnel() error {
 			return fmt.Errorf("ip link add wireguard: %s: %w", string(out), err)
 		}
 
-		myPriv, _ := deriveWGKey(c.cfg.Secret, string(c.cfg.Role))
+		myPriv, _ := DeriveWGKey(c.cfg.Secret, string(c.cfg.Role))
 		var peerRole string
 		if c.cfg.Role == config.RoleIran {
 			peerRole = string(config.RoleKharej)
 		} else {
 			peerRole = string(config.RoleIran)
 		}
-		_, peerPub := deriveWGKey(c.cfg.Secret, peerRole)
+		_, peerPub := DeriveWGKey(c.cfg.Secret, peerRole)
 
 		listenPort := c.cfg.Port
 		if listenPort <= 0 {
@@ -219,6 +262,75 @@ func (c *Carrier) setupLinuxTunnel() error {
 		}
 		if out, err := wgCmd.CombinedOutput(); err != nil {
 			return fmt.Errorf("wg set failed: %s: %w", string(out), err)
+		}
+		_ = exec.Command("iptables", "-I", "INPUT", "-p", "udp", "--dport", strconv.Itoa(listenPort), "-j", "ACCEPT").Run()
+
+	case config.MethodAmneziaWG:
+		_ = exec.Command("modprobe", "amneziawg").Run()
+		if _, err := exec.LookPath("awg"); err != nil {
+			c.log.Warn("amneziawg-tools (awg) not found; attempting auto-installation via ppa:amnezia/ppa...")
+			_ = exec.Command("add-apt-repository", "-y", "ppa:amnezia/ppa").Run()
+			_ = exec.Command("apt-get", "update", "-qq").Run()
+			_ = exec.Command("apt-get", "install", "-y", "-qq", "amneziawg", "amneziawg-tools").Run()
+		}
+		if _, err := exec.LookPath("awg"); err != nil {
+			return fmt.Errorf("amneziawg-tools (awg) is not installed; please run 'add-apt-repository -y ppa:amnezia/ppa && apt update && apt install -y amneziawg amneziawg-tools'")
+		}
+
+		if out, err := exec.Command("ip", "link", "add", "dev", ifName, "type", "amneziawg").CombinedOutput(); err != nil {
+			return fmt.Errorf("ip link add amneziawg: %s: %w", string(out), err)
+		}
+
+		myPriv, _ := DeriveWGKey(c.cfg.Secret, string(c.cfg.Role))
+		var peerRole string
+		if c.cfg.Role == config.RoleIran {
+			peerRole = string(config.RoleKharej)
+		} else {
+			peerRole = string(config.RoleIran)
+		}
+		_, peerPub := DeriveWGKey(c.cfg.Secret, peerRole)
+
+		listenPort := c.cfg.Port
+		if listenPort <= 0 {
+			listenPort = 51820
+		}
+
+		privFile := fmt.Sprintf("/tmp/.zb-awg-%s.key", c.cfg.TunnelName)
+		if err := os.WriteFile(privFile, []byte(myPriv+"\n"), 0600); err != nil {
+			return fmt.Errorf("write amneziawg key: %w", err)
+		}
+		defer os.Remove(privFile)
+
+		allowedIPs := "10.88.0.0/16"
+		if c.cfg.PeerIP != "" {
+			allowedIPs += "," + c.cfg.PeerIP + "/32"
+		}
+
+		params := c.AWGParams()
+		args := []string{
+			"set", ifName,
+			"listen-port", strconv.Itoa(listenPort),
+			"private-key", privFile,
+			"jc", strconv.Itoa(params.Jc),
+			"jmin", strconv.Itoa(params.Jmin),
+			"jmax", strconv.Itoa(params.Jmax),
+			"s1", strconv.Itoa(params.S1),
+			"s2", strconv.Itoa(params.S2),
+			"h1", strconv.FormatUint(uint64(params.H1), 10),
+			"h2", strconv.FormatUint(uint64(params.H2), 10),
+			"h3", strconv.FormatUint(uint64(params.H3), 10),
+			"h4", strconv.FormatUint(uint64(params.H4), 10),
+			"peer", peerPub,
+			"allowed-ips", allowedIPs,
+		}
+		if c.cfg.Role == config.RoleKharej && c.cfg.RemoteAddr != "" {
+			peerEndpoint := net.JoinHostPort(c.cfg.RemoteAddr, strconv.Itoa(listenPort))
+			args = append(args, "endpoint", peerEndpoint, "persistent-keepalive", "25")
+		}
+
+		awgCmd := exec.Command("awg", args...)
+		if out, err := awgCmd.CombinedOutput(); err != nil {
+			return fmt.Errorf("awg set failed: %s: %w", string(out), err)
 		}
 		_ = exec.Command("iptables", "-I", "INPUT", "-p", "udp", "--dport", strconv.Itoa(listenPort), "-j", "ACCEPT").Run()
 

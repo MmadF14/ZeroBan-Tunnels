@@ -26,6 +26,7 @@ export type Method =
   | 'ipip6'
   | 'ip6ip6'
   | 'wireguard'
+  | 'amneziawg'
   | 'xfrm-ipsec'
   | 'fou-gre'
   | 'gue-ipip'
@@ -55,6 +56,26 @@ export interface Tunnel {
   backup_port?: number;
   active_mode?: string;
   active_addr?: string;
+  decoy_addr?: string;
+  awg_jc?: number;
+  awg_jmin?: number;
+  awg_jmax?: number;
+  awg_s1?: number;
+  awg_s2?: number;
+  awg_h1?: number;
+  awg_h2?: number;
+  awg_h3?: number;
+  awg_h4?: number;
+  fec_enabled?: boolean;
+  fec_data?: number;
+  fec_parity?: number;
+  fec_timeout_ms?: number;
+  fec_adaptive?: boolean;
+  entropy_mode?: string;
+  auto_restart?: number;
+  forward_ports?: string;
+  rx_bytes?: number;
+  tx_bytes?: number;
   created_at: string;
   updated_at: string;
 }
@@ -71,6 +92,14 @@ export interface Forward {
   enabled: boolean;
   created_at: string;
   updated_at: string;
+}
+
+export interface CheckPortResponse {
+  available: boolean;
+  in_use?: boolean;
+  reason?: string;
+  message?: string;
+  port: number;
 }
 
 export interface TunnelHealth {

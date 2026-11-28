@@ -96,8 +96,8 @@ func TestDecoyServedOnInvalidAuth(t *testing.T) {
 	}
 
 	respStr := string(respBuf[:n])
-	if !strings.Contains(respStr, "404 Not Found") || !strings.Contains(respStr, "nginx") {
-		t.Fatalf("expected decoy 404 response, got %q", respStr)
+	if (!strings.Contains(respStr, "200 OK") && !strings.Contains(respStr, "404 Not Found")) || !strings.Contains(respStr, "nginx") {
+		t.Fatalf("expected decoy response, got %q", respStr)
 	}
 
 	time.Sleep(50 * time.Millisecond)

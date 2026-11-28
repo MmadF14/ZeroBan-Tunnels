@@ -27,7 +27,7 @@ func ValidMethod(m Method) bool {
 		MethodKCPFEC, MethodRUDPFEC, MethodGOSTQUIC, MethodGOSTGRPC,
 		MethodBackhaul, MethodNginxWSDecoy, MethodPacket, MethodBackPack,
 		Method6to4, Method6to4GRE, MethodSIT, MethodIPIP, MethodGRE,
-		MethodIP6GRE, MethodIPIP6, MethodIP6IP6, MethodWireGuard, MethodXFRMIPsec,
+		MethodIP6GRE, MethodIPIP6, MethodIP6IP6, MethodWireGuard, MethodAmneziaWG, MethodXFRMIPsec,
 		MethodFOUGRE, MethodGUEIPIP, MethodECMPLanes,
 		MethodEoIP, MethodGRETAP, MethodIP6GRETAP, MethodVXLAN:
 		return true

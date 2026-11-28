@@ -206,6 +206,13 @@ func ClientHandshake(conn net.Conn, host, path string, timeout time.Duration) er
 // Returns (true, nil) if successfully upgraded. If the request is not a valid
 // WebSocket upgrade or path doesn't match, returns (false, nil) so caller can serve decoy.
 func ServerHandshake(conn net.Conn, expectedPath string, timeout time.Duration) (bool, error) {
+	ok, _, err := ServerHandshakeReq(conn, expectedPath, timeout)
+	return ok, err
+}
+
+// ServerHandshakeReq is like ServerHandshake but also returns the parsed HTTP request
+// so unupgraded probe requests can be forwarded or handled with realistic decoy responses.
+func ServerHandshakeReq(conn net.Conn, expectedPath string, timeout time.Duration) (bool, *http.Request, error) {
 	if expectedPath == "" {
 		expectedPath = "/zb-ws"
 	}
@@ -221,7 +228,7 @@ func ServerHandshake(conn net.Conn, expectedPath string, timeout time.Duration) 
 	reader := bufio.NewReader(conn)
 	req, err := http.ReadRequest(reader)
 	if err != nil {
-		return false, err
+		return false, nil, err
 	}
 
 	// Validate path and upgrade headers
@@ -231,12 +238,12 @@ func ServerHandshake(conn net.Conn, expectedPath string, timeout time.Duration) 
 	}
 
 	if reqPath != expectedPath || !strings.EqualFold(req.Header.Get("Upgrade"), "websocket") {
-		return false, nil
+		return false, req, nil
 	}
 
 	wsKey := req.Header.Get("Sec-WebSocket-Key")
 	if wsKey == "" {
-		return false, nil
+		return false, req, nil
 	}
 
 	accept := ComputeAcceptKey(wsKey)
@@ -247,8 +254,8 @@ func ServerHandshake(conn net.Conn, expectedPath string, timeout time.Duration) 
 		"\r\n", accept)
 
 	if _, err := conn.Write([]byte(resp)); err != nil {
-		return false, fmt.Errorf("write handshake response: %w", err)
+		return false, req, fmt.Errorf("write handshake response: %w", err)
 	}
 
-	return true, nil
+	return true, req, nil
 }

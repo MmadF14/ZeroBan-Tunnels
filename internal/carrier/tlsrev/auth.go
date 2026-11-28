@@ -6,9 +6,10 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
-	"io"
 	"net"
 	"time"
+
+	"github.com/MmadF14/zeroban-tunnels/internal/carrier/decoy"
 )
 
 // Auth frame constants.
@@ -70,46 +71,9 @@ func verifyAuthFrame(secret []byte, raw []byte, now time.Time) (uint32, error) {
 	return streamID, nil
 }
 
-// Default benign static HTTP response for active probers.
-const defaultDecoyResponse = "HTTP/1.1 404 Not Found\r\n" +
-	"Server: nginx\r\n" +
-	"Content-Type: text/html\r\n" +
-	"Content-Length: 162\r\n" +
-	"Connection: close\r\n\r\n" +
-	"<!DOCTYPE html>\n" +
-	"<html>\n" +
-	"<head><title>404 Not Found</title></head>\n" +
-	"<body>\n" +
-	"<center><h1>404 Not Found</h1></center>\n" +
-	"<hr><center>nginx</center>\n" +
-	"</body>\n" +
-	"</html>\n"
-
 // serveDecoy handles unauthenticated or invalid connections by returning
-// a realistic decoy response (HTTP 404 or proxying to a configured site)
+// a realistic decoy response (embedded cloud portal or proxying to a configured site)
 // so active probing reveals an ordinary web server rather than a tunnel endpoint.
-func serveDecoy(conn net.Conn, decoyAddr string) {
-	defer conn.Close()
-
-	if decoyAddr != "" {
-		decoyConn, err := net.DialTimeout("tcp", decoyAddr, 3*time.Second)
-		if err == nil {
-			defer decoyConn.Close()
-			_ = conn.SetDeadline(time.Time{})
-			done := make(chan struct{}, 2)
-			go func() {
-				_, _ = io.Copy(decoyConn, conn)
-				done <- struct{}{}
-			}()
-			go func() {
-				_, _ = io.Copy(conn, decoyConn)
-				done <- struct{}{}
-			}()
-			<-done
-			return
-		}
-	}
-
-	_ = conn.SetWriteDeadline(time.Now().Add(3 * time.Second))
-	_, _ = conn.Write([]byte(defaultDecoyResponse))
+func serveDecoy(conn net.Conn, initialBytes []byte, decoyAddr string) {
+	decoy.ServeRaw(conn, initialBytes, decoyAddr)
 }

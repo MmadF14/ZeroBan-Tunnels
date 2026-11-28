@@ -8,7 +8,10 @@ import (
 )
 
 const tunnelCols = `id, name, role, method, iran_addr, port, secret, sni, profile, subnet, mtu,
-	enabled, backup_method, backup_port, spare_addrs, active_mode, active_addr, created_at, updated_at`
+	enabled, backup_method, backup_port, spare_addrs, active_mode, active_addr, decoy_addr,
+	awg_jc, awg_jmin, awg_jmax, awg_s1, awg_s2, awg_h1, awg_h2, awg_h3, awg_h4,
+	fec_enabled, fec_data, fec_parity, fec_timeout_ms, fec_adaptive, entropy_mode,
+	auto_restart, rx_bytes, tx_bytes, created_at, updated_at`
 
 type scanner interface{ Scan(dest ...any) error }
 
@@ -34,9 +37,16 @@ func scanTunnel(r scanner) (config.Tunnel, error) {
 	var t config.Tunnel
 	var created, updated int64
 	var spareAddrs string
+	var fecEnabled, fecAdaptive int
 	err := r.Scan(&t.ID, &t.Name, &t.Role, &t.Method, &t.IranAddr, &t.Port, &t.Secret, &t.SNI,
 		&t.Profile, &t.Subnet, &t.MTU, &t.Enabled, &t.BackupMethod, &t.BackupPort, &spareAddrs,
-		&t.ActiveMode, &t.ActiveAddr, &created, &updated)
+		&t.ActiveMode, &t.ActiveAddr, &t.DecoyAddr,
+		&t.AWGJc, &t.AWGJmin, &t.AWGJmax, &t.AWGS1, &t.AWGS2, &t.AWGH1, &t.AWGH2, &t.AWGH3, &t.AWGH4,
+		&fecEnabled, &t.FECData, &t.FECParity, &t.FECTimeoutMS, &fecAdaptive, &t.EntropyMode,
+		&t.AutoRestart, &t.RxBytes, &t.TxBytes,
+		&created, &updated)
+	t.FECEnabled = fecEnabled == 1
+	t.FECAdaptive = fecAdaptive == 1
 	t.SpareAddrs = splitAddrs(spareAddrs)
 	if t.ActiveMode == "" {
 		t.ActiveMode = "primary"
@@ -57,12 +67,35 @@ func (s *Store) CreateTunnel(ctx context.Context, t *config.Tunnel) error {
 		t.ActiveAddr = t.IranAddr
 	}
 	ts := now()
+	fecEnabledInt := 0
+	if t.FECEnabled {
+		fecEnabledInt = 1
+	}
+	fecAdaptiveInt := 0
+	if t.FECAdaptive {
+		fecAdaptiveInt = 1
+	}
+	if t.FECData <= 0 {
+		t.FECData = 10
+	}
+	if t.FECParity <= 0 {
+		t.FECParity = 3
+	}
+	if t.FECTimeoutMS <= 0 {
+		t.FECTimeoutMS = 10
+	}
 	res, err := s.db.ExecContext(ctx,
 		`INSERT INTO tunnels (name, role, method, iran_addr, port, secret, sni, profile, subnet,
-			mtu, enabled, backup_method, backup_port, spare_addrs, active_mode, active_addr, created_at, updated_at)
-			VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+			mtu, enabled, backup_method, backup_port, spare_addrs, active_mode, active_addr, decoy_addr,
+			awg_jc, awg_jmin, awg_jmax, awg_s1, awg_s2, awg_h1, awg_h2, awg_h3, awg_h4,
+			fec_enabled, fec_data, fec_parity, fec_timeout_ms, fec_adaptive, entropy_mode,
+			auto_restart, rx_bytes, tx_bytes, created_at, updated_at)
+			VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		t.Name, t.Role, t.Method, t.IranAddr, t.Port, t.Secret, t.SNI, t.Profile, t.Subnet,
-		t.MTU, t.Enabled, t.BackupMethod, t.BackupPort, joinAddrs(t.SpareAddrs), t.ActiveMode, t.ActiveAddr,
+		t.MTU, t.Enabled, t.BackupMethod, t.BackupPort, joinAddrs(t.SpareAddrs), t.ActiveMode, t.ActiveAddr, t.DecoyAddr,
+		t.AWGJc, t.AWGJmin, t.AWGJmax, t.AWGS1, t.AWGS2, t.AWGH1, t.AWGH2, t.AWGH3, t.AWGH4,
+		fecEnabledInt, t.FECData, t.FECParity, t.FECTimeoutMS, fecAdaptiveInt, t.EntropyMode,
+		t.AutoRestart, t.RxBytes, t.TxBytes,
 		unix(ts), unix(ts))
 	if err != nil {
 		return mapErr("create tunnel "+t.Name, err)
@@ -117,17 +150,49 @@ func (s *Store) UpdateTunnel(ctx context.Context, t *config.Tunnel) error {
 		t.ActiveAddr = t.IranAddr
 	}
 	ts := now()
+	fecEnabledInt := 0
+	if t.FECEnabled {
+		fecEnabledInt = 1
+	}
+	fecAdaptiveInt := 0
+	if t.FECAdaptive {
+		fecAdaptiveInt = 1
+	}
+	if t.FECData <= 0 {
+		t.FECData = 10
+	}
+	if t.FECParity <= 0 {
+		t.FECParity = 3
+	}
+	if t.FECTimeoutMS <= 0 {
+		t.FECTimeoutMS = 10
+	}
 	err := s.execOne(ctx, "update tunnel "+t.Name,
 		`UPDATE tunnels SET name=?, role=?, method=?, iran_addr=?, port=?, secret=?, sni=?,
 			profile=?, subnet=?, mtu=?, enabled=?, backup_method=?, backup_port=?, spare_addrs=?,
-			active_mode=?, active_addr=?, updated_at=? WHERE id=?`,
+			active_mode=?, active_addr=?, decoy_addr=?,
+			awg_jc=?, awg_jmin=?, awg_jmax=?, awg_s1=?, awg_s2=?, awg_h1=?, awg_h2=?, awg_h3=?, awg_h4=?,
+			fec_enabled=?, fec_data=?, fec_parity=?, fec_timeout_ms=?, fec_adaptive=?, entropy_mode=?,
+			auto_restart=?, rx_bytes=?, tx_bytes=?,
+			updated_at=? WHERE id=?`,
 		t.Name, t.Role, t.Method, t.IranAddr, t.Port, t.Secret, t.SNI, t.Profile, t.Subnet,
 		t.MTU, t.Enabled, t.BackupMethod, t.BackupPort, joinAddrs(t.SpareAddrs), t.ActiveMode, t.ActiveAddr,
+		t.DecoyAddr,
+		t.AWGJc, t.AWGJmin, t.AWGJmax, t.AWGS1, t.AWGS2, t.AWGH1, t.AWGH2, t.AWGH3, t.AWGH4,
+		fecEnabledInt, t.FECData, t.FECParity, t.FECTimeoutMS, fecAdaptiveInt, t.EntropyMode,
+		t.AutoRestart, t.RxBytes, t.TxBytes,
 		unix(ts), t.ID)
 	if err == nil {
 		t.UpdatedAt = fromUnix(unix(ts))
 	}
 	return err
+}
+
+// UpdateTunnelTraffic updates the cumulative rx/tx bytes for a tunnel.
+func (s *Store) UpdateTunnelTraffic(ctx context.Context, id int64, rxBytes uint64, txBytes uint64) error {
+	return s.execOne(ctx, "update tunnel traffic",
+		"UPDATE tunnels SET rx_bytes = ?, tx_bytes = ? WHERE id = ?",
+		rxBytes, txBytes, id)
 }
 
 // DeleteTunnel removes a tunnel and its forwards.

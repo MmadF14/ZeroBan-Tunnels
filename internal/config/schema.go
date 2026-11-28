@@ -128,6 +128,37 @@ ALTER TABLE soak_results_new RENAME TO soak_results;
 
 CREATE INDEX soak_results_method ON soak_results(method, started_at);
 `,
+	// 5: active probing defense & camouflage decoy address
+	`
+ALTER TABLE tunnels ADD COLUMN decoy_addr TEXT NOT NULL DEFAULT '';
+`,
+	// 6: AmneziaWG obfuscation parameters
+	`
+ALTER TABLE tunnels ADD COLUMN awg_jc INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE tunnels ADD COLUMN awg_jmin INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE tunnels ADD COLUMN awg_jmax INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE tunnels ADD COLUMN awg_s1 INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE tunnels ADD COLUMN awg_s2 INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE tunnels ADD COLUMN awg_h1 INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE tunnels ADD COLUMN awg_h2 INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE tunnels ADD COLUMN awg_h3 INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE tunnels ADD COLUMN awg_h4 INTEGER NOT NULL DEFAULT 0;
+`,
+	// 7: FEC & Entropy Engine for gaming and packet loss recovery
+	`
+ALTER TABLE tunnels ADD COLUMN fec_enabled INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE tunnels ADD COLUMN fec_data INTEGER NOT NULL DEFAULT 10;
+ALTER TABLE tunnels ADD COLUMN fec_parity INTEGER NOT NULL DEFAULT 3;
+ALTER TABLE tunnels ADD COLUMN fec_timeout_ms INTEGER NOT NULL DEFAULT 10;
+ALTER TABLE tunnels ADD COLUMN fec_adaptive INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE tunnels ADD COLUMN entropy_mode TEXT NOT NULL DEFAULT '';
+`,
+	// 8: auto-restart interval (minutes) + cumulative traffic stats (rx_bytes, tx_bytes)
+	`
+ALTER TABLE tunnels ADD COLUMN auto_restart INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE tunnels ADD COLUMN rx_bytes INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE tunnels ADD COLUMN tx_bytes INTEGER NOT NULL DEFAULT 0;
+`,
 }
 
 // SchemaVersion is the schema version this binary expects.

@@ -23,7 +23,8 @@ import {
   Layers,
   Sparkles,
   Wifi,
-  Cpu
+  Cpu,
+  Gamepad2
 } from 'lucide-react';
 
 interface NewTunnelWizardProps {
@@ -161,6 +162,14 @@ const PROTOCOL_OPTIONS: ProtocolOption[] = [
     popular: true,
   },
   {
+    id: 'amneziawg',
+    name: 'AmneziaWG (AWG)',
+    badge: 'ضد فیلترینگ UDP لایه ۳',
+    desc: 'وایرگارد پیشرفته با پکت‌های زباله (Junk)، هدرهای تصادفی (H1-H4) و پدینگ پویا جهت دور زدن کامل DPI',
+    category: 'anti-dpi',
+    popular: true,
+  },
+  {
     id: 'wireguard',
     name: 'WireGuard Kernel',
     badge: 'سریع‌ترین لایه ۳ لینوکس',
@@ -222,8 +231,30 @@ export const NewTunnelWizard: React.FC<NewTunnelWizardProps> = ({ preset, onComp
   const [method, setMethod] = useState<Method>('rathole-noise');
   const [activeCategory, setActiveCategory] = useState<'anti-dpi' | 'tcp' | 'udp' | 'kernel'>('anti-dpi');
   const [remoteIP, setRemoteIP] = useState('');
-  const [backupMethod, setBackupMethod] = useState<string>('rathole-tcp');
+  const [backupMethod, setBackupMethod] = useState<string>('');
+  const [backupPort, setBackupPort] = useState<string>('');
+  const [autoRestartPreset, setAutoRestartPreset] = useState<string>('0');
+  const [customRestartHours, setCustomRestartHours] = useState<string>('10');
+  const [portWarning, setPortWarning] = useState<string>('');
   const [forwardPorts, setForwardPorts] = useState('');
+
+  const checkPortAvailability = async (portStr: string) => {
+    const p = parseInt(portStr, 10);
+    if (!p || p < 1 || p > 65535) {
+      setPortWarning('');
+      return;
+    }
+    try {
+      const res = await api.checkPort(p);
+      if (res && res.in_use) {
+        setPortWarning(res.message || `هشدار: پورت ${p} ممکن است در سیستم یا تانل دیگری اشغال باشد.`);
+      } else {
+        setPortWarning('');
+      }
+    } catch {
+      setPortWarning('');
+    }
+  };
 
   // Auto-populate from preset (e.g. from benchmark "Create Tunnel" action)
   useEffect(() => {
@@ -263,6 +294,12 @@ export const NewTunnelWizard: React.FC<NewTunnelWizardProps> = ({ preset, onComp
   const [secret, setSecret] = useState('');
   const [mtu, setMtu] = useState('');
   const [sni, setSni] = useState('');
+  const [decoyMode, setDecoyMode] = useState<'embedded' | 'custom'>('embedded');
+  const [decoyAddr, setDecoyAddr] = useState('');
+  const [fecData, setFecData] = useState('10');
+  const [fecParity, setFecParity] = useState('3');
+  const [fecTimeoutMs, setFecTimeoutMs] = useState('10');
+  const [entropyMode, setEntropyMode] = useState('gaming');
 
   // Connection testing state
   const [testingConn, setTestingConn] = useState(false);
@@ -345,9 +382,28 @@ export const NewTunnelWizard: React.FC<NewTunnelWizardProps> = ({ preset, onComp
         profile: tunnelMode,
         remote_ip: remoteIP.trim(),
         forward_ports: forwardPorts.trim(),
-        backup_method: backupMethod || undefined,
         enabled: true,
       };
+
+      if (backupMethod) {
+        payload.backup_method = backupMethod;
+        if (backupPort.trim()) {
+          payload.backup_port = parseInt(backupPort.trim(), 10);
+        }
+      }
+
+      let restartMins = 0;
+      if (autoRestartPreset === 'custom') {
+        const hrs = parseFloat(customRestartHours);
+        if (!isNaN(hrs) && hrs > 0) {
+          restartMins = Math.round(hrs * 60);
+        }
+      } else {
+        restartMins = parseInt(autoRestartPreset, 10) || 0;
+      }
+      if (restartMins > 0) {
+        payload.auto_restart = restartMins;
+      }
 
       if (name.trim()) payload.name = name.trim();
       if (thisServerIP.trim()) payload.iran_addr = thisServerIP.trim();
@@ -356,6 +412,16 @@ export const NewTunnelWizard: React.FC<NewTunnelWizardProps> = ({ preset, onComp
       if (mtu.trim()) payload.mtu = parseInt(mtu.trim(), 10);
       if (sni.trim()) payload.sni = sni.trim();
       if (secret.trim()) payload.secret = secret.trim();
+      if (decoyMode === 'custom' && decoyAddr.trim()) {
+        payload.decoy_addr = decoyAddr.trim();
+      }
+      if (method === 'rudp-fec') {
+        payload.fec_enabled = true;
+        payload.fec_data = parseInt(fecData.trim(), 10) || 10;
+        payload.fec_parity = parseInt(fecParity.trim(), 10) || 3;
+        payload.fec_timeout_ms = parseInt(fecTimeoutMs.trim(), 10) || 10;
+        payload.entropy_mode = entropyMode;
+      }
 
       const tun: any = await api.createTunnel(payload);
 
@@ -394,54 +460,54 @@ export const NewTunnelWizard: React.FC<NewTunnelWizardProps> = ({ preset, onComp
     const cliCmd = pairingLink ? `zeroban pair "${pairingLink}"` : `zeroban engine ${createdTunnel.name}`;
 
     return (
-      <div className="bg-[#0f172a] border border-slate-800 rounded-2xl p-6 sm:p-8 shadow-2xl space-y-6">
-        <div className="flex items-center justify-between border-b border-slate-800/80 pb-4">
+      <div className="bg-white dark:bg-[#0f172a] border border-slate-200 dark:border-slate-800 rounded-2xl p-6 sm:p-8 shadow-2xl space-y-6">
+        <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800/80 pb-4">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center text-emerald-400">
+            <div className="w-10 h-10 rounded-xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center text-emerald-500 dark:text-emerald-400">
               <CheckCircle2 className="w-6 h-6" />
             </div>
             <div>
-              <h2 className="text-lg font-bold text-slate-100">تانل با موفقیت ایجاد و فعال شد!</h2>
-              <p className="text-xs text-slate-400 mt-0.5">
+              <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">تانل با موفقیت ایجاد و فعال شد!</h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                 تنظیمات این سرور ذخیره شد. برای اتصال سرور مقابل از پیوند یا دستور زیر استفاده کنید:
               </p>
             </div>
           </div>
           <button
             onClick={onComplete}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
+            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
         {/* Quick summary */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs bg-slate-900/60 p-4 rounded-xl border border-slate-800">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs bg-slate-50 dark:bg-slate-900/60 p-4 rounded-xl border border-slate-200 dark:border-slate-800">
           <div>
-            <span className="text-slate-500 block mb-0.5">نام تانل:</span>
-            <span className="font-mono font-bold text-slate-200">{createdTunnel.name}</span>
+            <span className="text-slate-500 dark:text-slate-400 block mb-0.5">نام تانل:</span>
+            <span className="font-mono font-bold text-slate-800 dark:text-slate-200">{createdTunnel.name}</span>
           </div>
           <div>
-            <span className="text-slate-500 block mb-0.5">پروتکل حامل:</span>
-            <span className="font-mono font-bold text-emerald-400">{createdTunnel.method}</span>
+            <span className="text-slate-500 dark:text-slate-400 block mb-0.5">پروتکل حامل:</span>
+            <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">{createdTunnel.method}</span>
           </div>
           <div>
-            <span className="text-slate-500 block mb-0.5">پورت:</span>
-            <span className="font-mono text-slate-200">{createdTunnel.port}</span>
+            <span className="text-slate-500 dark:text-slate-400 block mb-0.5">پورت:</span>
+            <span className="font-mono text-slate-800 dark:text-slate-200">{createdTunnel.port}</span>
           </div>
           <div>
-            <span className="text-slate-500 block mb-0.5">ساب‌نت:</span>
-            <span className="font-mono text-slate-200">{createdTunnel.subnet}</span>
+            <span className="text-slate-500 dark:text-slate-400 block mb-0.5">ساب‌نت:</span>
+            <span className="font-mono text-slate-800 dark:text-slate-200">{createdTunnel.subnet}</span>
           </div>
         </div>
 
         {/* Pairing instruction notice */}
-        <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs space-y-1.5">
-          <div className="font-bold flex items-center gap-2 text-amber-400">
+        <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-700 dark:text-amber-300 text-xs space-y-1.5">
+          <div className="font-bold flex items-center gap-2 text-amber-600 dark:text-amber-400">
             <AlertCircle className="w-4 h-4 shrink-0" />
             <span>مرحله نهایی برای فعال‌سازی و برقراری ارتباط (Connect):</span>
           </div>
-          <p className="text-slate-300 text-[11px] leading-relaxed">
+          <p className="text-slate-700 dark:text-slate-300 text-[11px] leading-relaxed">
             این تانل در حال حاضر روی این سرور ایجاد شده است. برای این‌که وضعیت تانل سبز (Active / UP) شود، <strong>حتماً باید لینک زیر را در سرور دیگر (در صفحه «پیوند تانل» یا با ترمینال)</strong> وارد کنید تا هر دو سرور به یکدیگر متصل شوند.
           </p>
         </div>
@@ -449,7 +515,7 @@ export const NewTunnelWizard: React.FC<NewTunnelWizardProps> = ({ preset, onComp
         {/* Pairing link */}
         {pairingLink && (
           <div className="space-y-2">
-            <label className="text-sm font-semibold text-slate-300">
+            <label className="text-sm font-semibold text-slate-700 dark:text-slate-300">
               لینک پیوند برای سرور دیگر (Setup Link):
             </label>
             <div className="flex items-center gap-2">
@@ -458,7 +524,7 @@ export const NewTunnelWizard: React.FC<NewTunnelWizardProps> = ({ preset, onComp
                 readOnly
                 dir="ltr"
                 value={pairingLink}
-                className="flex-1 bg-[#131e36] border border-slate-700/80 rounded-xl px-3.5 py-3 text-xs font-mono text-emerald-300 select-all focus:outline-none focus:border-emerald-500"
+                className="flex-1 bg-slate-50 dark:bg-[#131e36] border border-slate-300 dark:border-slate-700/80 rounded-xl px-3.5 py-3 text-xs font-mono text-emerald-600 dark:text-emerald-300 select-all focus:outline-none focus:border-emerald-500"
               />
               <button
                 type="button"
@@ -474,32 +540,32 @@ export const NewTunnelWizard: React.FC<NewTunnelWizardProps> = ({ preset, onComp
 
         {/* Linux command */}
         <div className="space-y-2">
-          <label className="text-sm font-semibold text-slate-300 flex items-center gap-2">
-            <Terminal className="w-4 h-4 text-cyan-400" />
+          <label className="text-sm font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-2">
+            <Terminal className="w-4 h-4 text-cyan-500 dark:text-cyan-400" />
             <span>دستور اجرای مستقیم در سرور مقابل (Linux CLI):</span>
           </label>
           <div className="flex items-center gap-2">
             <div
               dir="ltr"
-              className="flex-1 bg-black/60 border border-slate-700/80 rounded-xl px-3.5 py-3 text-xs font-mono text-slate-200 select-all overflow-x-auto whitespace-nowrap"
+              className="flex-1 bg-slate-100 dark:bg-black/60 border border-slate-300 dark:border-slate-700/80 rounded-xl px-3.5 py-3 text-xs font-mono text-slate-800 dark:text-slate-200 select-all overflow-x-auto whitespace-nowrap"
             >
               {cliCmd}
             </div>
             <button
               type="button"
               onClick={() => copyToClipboard(cliCmd, 'cmd')}
-              className="shrink-0 px-4 py-3 bg-slate-800 hover:bg-slate-700 text-slate-200 hover:text-white rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors border border-slate-700 shadow"
+              className="shrink-0 px-4 py-3 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 hover:text-slate-900 dark:hover:text-white rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors border border-slate-300 dark:border-slate-700 shadow-sm"
             >
-              {copiedCmd ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
+              {copiedCmd ? <Check className="w-4 h-4 text-emerald-500" /> : <Copy className="w-4 h-4" />}
               <span>{copiedCmd ? 'کپی شد!' : 'کپی دستور'}</span>
             </button>
           </div>
-          <p className="text-xs text-slate-400">
+          <p className="text-xs text-slate-500 dark:text-slate-400">
             دستور فوق را در ترمینال سرور دیگر وارد کنید تا هر دو سرور به صورت دوطرفه همگام و متصل گردند.
           </p>
         </div>
 
-        <div className="pt-4 border-t border-slate-800 flex justify-end gap-3">
+        <div className="pt-4 border-t border-slate-200 dark:border-slate-800 flex justify-end gap-3">
           <button
             onClick={onComplete}
             className="px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-medium text-xs transition-colors shadow-lg shadow-emerald-900/30"
@@ -782,6 +848,184 @@ export const NewTunnelWizard: React.FC<NewTunnelWizardProps> = ({ preset, onComp
             </div>
           )}
 
+          {/* Conditional Active Probing Camouflage & Decoy Defense */}
+          {['rathole-tls', 'tls-rev', 'ws-cdn', 'rathole-ws', 'nginx-ws-decoy', 'rathole-noise', 'rathole-tcp', 'backhaul'].includes(method) && (
+            <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-[#131e36]/70 border border-slate-300 dark:border-slate-700/80 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <label className="text-xs font-semibold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
+                  <Shield className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                  <span>پورتال استتار و مقابله با پروب‌های فیلترینگ (Decoy Defense)</span>
+                </label>
+                <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-sans border border-emerald-500/20">
+                  ضد Active Probing
+                </span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => { setDecoyMode('embedded'); setDecoyAddr(''); }}
+                  className={`px-3 py-2 rounded-lg text-xs font-medium text-right border transition-all ${
+                    decoyMode === 'embedded'
+                      ? 'bg-emerald-500/15 border-emerald-500 text-emerald-800 dark:text-emerald-300 shadow-sm'
+                      : 'bg-white dark:bg-[#0f172a] border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-400'
+                  }`}
+                >
+                  <div className="font-semibold text-xs text-slate-900 dark:text-slate-100">پورتال ابری داخلی (پیش‌فرض)</div>
+                  <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">وب‌سایت شرکتی واقعی با Nginx 200 OK بدون نیاز به راه‌اندازی وب‌سرور</div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDecoyMode('custom')}
+                  className={`px-3 py-2 rounded-lg text-xs font-medium text-right border transition-all ${
+                    decoyMode === 'custom'
+                      ? 'bg-emerald-500/15 border-emerald-500 text-emerald-800 dark:text-emerald-300 shadow-sm'
+                      : 'bg-white dark:bg-[#0f172a] border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-400'
+                  }`}
+                >
+                  <div className="font-semibold text-xs text-slate-900 dark:text-slate-100">پروکسی معکوس سفارشی (Custom)</div>
+                  <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">هدایت به سایت یا وب‌سرور محلی سرور شما (مثل 127.0.0.1:80)</div>
+                </button>
+              </div>
+
+              {decoyMode === 'custom' && (
+                <div className="pt-1">
+                  <label className="block text-[11px] font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    آدرس پروکسی معکوس دکوی (IP:Port یا Host:Port)
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="127.0.0.1:80 یا 127.0.0.1:8080"
+                    value={decoyAddr}
+                    onChange={(e) => setDecoyAddr(e.target.value)}
+                    className="w-full bg-white dark:bg-[#0f172a] border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-800 dark:text-slate-200 font-mono focus:outline-none focus:border-emerald-500"
+                  />
+                  <p className="text-[10px] text-slate-500 mt-1">
+                    هرگونه پویش یا درخواست غیرمجاز سیستم فیلترینگ شفافاً به این وب‌سرور هدایت خواهد شد.
+                  </p>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Conditional FEC & Gaming Optimizer Configuration */}
+          {method === 'rudp-fec' && (
+            <div className="p-4 rounded-xl bg-gradient-to-r from-emerald-500/10 via-teal-500/10 to-sky-500/10 border border-emerald-500/30 space-y-3">
+              <div className="flex items-center justify-between">
+                <label className="text-xs font-bold text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
+                  <Gamepad2 className="w-4 h-4 text-emerald-500" />
+                  <span>بهینه‌ساز گیمینگ و پکت‌لاس (Reed-Solomon FEC & Entropy Engine)</span>
+                </label>
+                <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 font-semibold border border-emerald-500/30">
+                  Zero-RTT Packet Recovery
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-600 dark:text-slate-300">
+                این تانل از الگوریتم تصحیح خطای پیشگیرانه Cauchy Reed-Solomon استفاده می‌کند. بسته‌های مفقود در اینترنت ایران بلادرنگ و بدون ارسال مجدد بازسازی می‌شوند.
+              </p>
+
+              {/* Presets */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => { setFecData('10'); setFecParity('3'); setFecTimeoutMs('10'); setEntropyMode('gaming'); }}
+                  className={`p-2.5 rounded-lg border text-right transition-all ${
+                    fecData === '10' && fecParity === '3' && entropyMode === 'gaming'
+                      ? 'bg-emerald-500/20 border-emerald-500 text-slate-900 dark:text-slate-100 shadow-sm'
+                      : 'bg-white/60 dark:bg-slate-900/60 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400'
+                  }`}
+                >
+                  <div className="text-xs font-bold">گیمینگ متعادل (۱۰:۳)</div>
+                  <div className="text-[10px] text-emerald-600 dark:text-emerald-400 mt-0.5">بازیابی تا ۲۳٪ پکت‌لاس</div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setFecData('10'); setFecParity('2'); setFecTimeoutMs('10'); setEntropyMode('gaming'); }}
+                  className={`p-2.5 rounded-lg border text-right transition-all ${
+                    fecData === '10' && fecParity === '2' && entropyMode === 'gaming'
+                      ? 'bg-emerald-500/20 border-emerald-500 text-slate-900 dark:text-slate-100 shadow-sm'
+                      : 'bg-white/60 dark:bg-slate-900/60 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400'
+                  }`}
+                >
+                  <div className="text-xs font-bold">سبک و کم‌مصرف (۱۰:۲)</div>
+                  <div className="text-[10px] text-emerald-600 dark:text-emerald-400 mt-0.5">بازیابی تا ۱۶٪ پکت‌لاس</div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setFecData('10'); setFecParity('5'); setFecTimeoutMs('15'); setEntropyMode('gaming'); }}
+                  className={`p-2.5 rounded-lg border text-right transition-all ${
+                    fecData === '10' && fecParity === '5'
+                      ? 'bg-emerald-500/20 border-emerald-500 text-slate-900 dark:text-slate-100 shadow-sm'
+                      : 'bg-white/60 dark:bg-slate-900/60 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400'
+                  }`}
+                >
+                  <div className="text-xs font-bold">پکت‌لاس شدید (۱۰:۵)</div>
+                  <div className="text-[10px] text-emerald-600 dark:text-emerald-400 mt-0.5">بازیابی تا ۳۳٪ پکت‌لاس</div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setFecData('10'); setFecParity('3'); setFecTimeoutMs('10'); setEntropyMode('max-stealth'); }}
+                  className={`p-2.5 rounded-lg border text-right transition-all ${
+                    entropyMode === 'max-stealth'
+                      ? 'bg-emerald-500/20 border-emerald-500 text-slate-900 dark:text-slate-100 shadow-sm'
+                      : 'bg-white/60 dark:bg-slate-900/60 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400'
+                  }`}
+                >
+                  <div className="text-xs font-bold">حداکثر استتار (Max-Stealth)</div>
+                  <div className="text-[10px] text-emerald-600 dark:text-emerald-400 mt-0.5">آنتروپی عمیق ضد DPI</div>
+                </button>
+              </div>
+
+              {/* Detail fields */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2">
+                <div>
+                  <label className="block text-[11px] font-medium text-slate-700 dark:text-slate-300 mb-1">بسته‌های دیتا (Data)</label>
+                  <input
+                    type="number"
+                    min="2"
+                    max="128"
+                    value={fecData}
+                    onChange={(e) => setFecData(e.target.value)}
+                    className="w-full bg-white dark:bg-[#0f172a] border border-slate-300 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-800 dark:text-slate-200 font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-medium text-slate-700 dark:text-slate-300 mb-1">بسته‌های افزونگی (Parity)</label>
+                  <input
+                    type="number"
+                    min="1"
+                    max="64"
+                    value={fecParity}
+                    onChange={(e) => setFecParity(e.target.value)}
+                    className="w-full bg-white dark:bg-[#0f172a] border border-slate-300 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-800 dark:text-slate-200 font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-medium text-slate-700 dark:text-slate-300 mb-1">تایمر تخلیه فوری (ms)</label>
+                  <input
+                    type="number"
+                    min="1"
+                    max="100"
+                    value={fecTimeoutMs}
+                    onChange={(e) => setFecTimeoutMs(e.target.value)}
+                    className="w-full bg-white dark:bg-[#0f172a] border border-slate-300 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-800 dark:text-slate-200 font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-medium text-slate-700 dark:text-slate-300 mb-1">موتور آنتروپی (Entropy)</label>
+                  <select
+                    value={entropyMode}
+                    onChange={(e) => setEntropyMode(e.target.value)}
+                    className="w-full bg-white dark:bg-[#0f172a] border border-slate-300 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-800 dark:text-slate-200 font-mono"
+                  >
+                    <option value="gaming">گیمینگ (Gaming - پدینگ ۴-۲۴B)</option>
+                    <option value="balanced">متعادل (Balanced - پدینگ ۸-۴۸B)</option>
+                    <option value="max-stealth">ضد فیلتر هوشمند (Max-Stealth)</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* Row: Forward ports */}
           <div>
             <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
@@ -799,6 +1043,112 @@ export const NewTunnelWizard: React.FC<NewTunnelWizardProps> = ({ preset, onComp
             </p>
           </div>
 
+          {/* Failover / Backup Carrier Card */}
+          <div className="p-4 rounded-xl bg-slate-50 dark:bg-[#131e36]/70 border border-slate-200 dark:border-slate-800 space-y-3">
+            <div className="flex items-center justify-between">
+              <label className="text-xs font-bold text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
+                <Shield className="w-4 h-4 text-amber-500" />
+                <span>پروتکل جایگزین در صورت قطعی (Failover Redundancy)</span>
+              </label>
+              <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-600 dark:text-amber-400 font-semibold border border-amber-500/20">
+                پایداری و سوئیچ خودکار
+              </span>
+            </div>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              در صورت قطع شدن ترافیک روش اصلی به مدت بیش از ۴۵ ثانیه، سیستم به صورت خودکار به این حامل سوئیچ می‌کند و هر ۱ ساعت وضعیت بازگشت به روش اصلی را می‌سنجد.
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+              <div>
+                <label className="block text-[11px] font-medium text-slate-700 dark:text-slate-300 mb-1">
+                  پروتکل یدکی (Backup Method):
+                </label>
+                <select
+                  value={backupMethod}
+                  onChange={(e) => setBackupMethod(e.target.value)}
+                  className="w-full bg-white dark:bg-[#0f172a] border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-800 dark:text-slate-200 focus:outline-none focus:border-amber-500"
+                >
+                  <option value="">غیرفعال (None)</option>
+                  <option value="rathole-noise">Rathole Noise Protocol (ضد DPI)</option>
+                  <option value="rathole-tcp">Rathole TCP-Mux (حداکثر سرعت)</option>
+                  <option value="backhaul">Backhaul Multiplex</option>
+                  <option value="nginx-ws-decoy">Nginx WS Decoy (Port 443)</option>
+                  <option value="udp-aead">UDP-AEAD (پینگ پایین)</option>
+                  <option value="rudp-fec">RUDP-FEC (ضد پکت‌لاس)</option>
+                  <option value="amneziawg">AmneziaWG (ضد فیلترینگ UDP)</option>
+                  <option value="wireguard">WireGuard (کرنل لینوکس)</option>
+                </select>
+              </div>
+              {backupMethod && (
+                <div>
+                  <label className="block text-[11px] font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    پورت پروتکل یدکی (Backup Port - اختیاری):
+                  </label>
+                  <input
+                    type="number"
+                    placeholder={`پیش‌فرض: همان پورت اصلی (${port || '55443'})`}
+                    value={backupPort}
+                    onChange={(e) => setBackupPort(e.target.value)}
+                    className="w-full bg-white dark:bg-[#0f172a] border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-2 text-xs font-mono text-slate-800 dark:text-slate-200 focus:outline-none focus:border-amber-500"
+                  />
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Scheduled Auto-Restart Card */}
+          <div className="p-4 rounded-xl bg-slate-50 dark:bg-[#131e36]/70 border border-slate-200 dark:border-slate-800 space-y-3">
+            <div className="flex items-center justify-between">
+              <label className="text-xs font-bold text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
+                <RefreshCw className="w-4 h-4 text-sky-500" />
+                <span>ری‌استارت خودکار و دوره‌ای تانل (Scheduled Auto-Restart)</span>
+              </label>
+              <span className="text-[10px] px-2 py-0.5 rounded-full bg-sky-500/10 text-sky-600 dark:text-sky-400 font-semibold border border-sky-500/20">
+                جلوگیری از کندی اپراتورها
+              </span>
+            </div>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              جهت خنثی کردن افت سرعت دوره‌ای فیلترچی و جدول‌های کانکشن همراه اول/ایرانسل، تانل در بازه زمانی مشخص ری‌استارت می‌شود.
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+              <div>
+                <label className="block text-[11px] font-medium text-slate-700 dark:text-slate-300 mb-1">
+                  بازه ری‌استارت خودکار:
+                </label>
+                <select
+                  value={autoRestartPreset}
+                  onChange={(e) => setAutoRestartPreset(e.target.value)}
+                  className="w-full bg-white dark:bg-[#0f172a] border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-800 dark:text-slate-200 focus:outline-none focus:border-sky-500"
+                >
+                  <option value="0">غیرفعال (بدون ری‌استارت خودکار)</option>
+                  <option value="30">هر ۳۰ دقیقه</option>
+                  <option value="60">هر ۱ ساعت</option>
+                  <option value="120">هر ۲ ساعت</option>
+                  <option value="360">هر ۶ ساعت</option>
+                  <option value="600">هر ۱۰ ساعت (پیشنهادی اپراتورهای ایران)</option>
+                  <option value="720">هر ۱۲ ساعت</option>
+                  <option value="1440">هر ۲۴ ساعت (یک‌بار در روز)</option>
+                  <option value="custom">زمان دلخواه (کاستوم)...</option>
+                </select>
+              </div>
+              {autoRestartPreset === 'custom' && (
+                <div>
+                  <label className="block text-[11px] font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    فاصله زمانی دلخواه (بر حسب ساعت):
+                  </label>
+                  <input
+                    type="number"
+                    step="0.5"
+                    min="0.1"
+                    placeholder="مثلاً 10 یا 4.5"
+                    value={customRestartHours}
+                    onChange={(e) => setCustomRestartHours(e.target.value)}
+                    className="w-full bg-white dark:bg-[#0f172a] border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-2 text-xs font-mono text-slate-800 dark:text-slate-200 focus:outline-none focus:border-sky-500"
+                  />
+                </div>
+              )}
+            </div>
+          </div>
+
           {/* Collapsible Advanced Settings Accordion */}
           <div className="pt-1">
             <button
@@ -811,35 +1161,11 @@ export const NewTunnelWizard: React.FC<NewTunnelWizardProps> = ({ preset, onComp
               ) : (
                 <ChevronRight className="w-4 h-4 text-slate-400 rtl:rotate-180" />
               )}
-              <span>تنظیمات پیشرفته و پروتکل جایگزین (Failover)</span>
+              <span>تنظیمات پیشرفته شبکه (نام تانل، ساب‌نت، پورت، MTU)</span>
             </button>
 
             {advancedOpen && (
               <div className="mt-3.5 p-4 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 space-y-4">
-                {/* Backup failover */}
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-                    پروتکل جایگزین در صورت قطعی (Backup Failover):
-                  </label>
-                  <select
-                    value={backupMethod}
-                    onChange={(e) => setBackupMethod(e.target.value)}
-                    className="w-full bg-white dark:bg-[#131e36] border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-800 dark:text-slate-200 focus:outline-none focus:border-emerald-500"
-                  >
-                    <option value="">هیچ‌کدام (None)</option>
-                    <option value="rathole-noise">Rathole Noise Protocol (ضد DPI)</option>
-                    <option value="rathole-tcp">Rathole TCP-Mux (حداکثر سرعت)</option>
-                    <option value="backhaul">Backhaul Multiplex</option>
-                    <option value="nginx-ws-decoy">Nginx WS Decoy</option>
-                    <option value="udp-aead">UDP-AEAD (پینگ پایین)</option>
-                    <option value="rudp-fec">RUDP-FEC (ضد پکت‌لاس)</option>
-                    <option value="wireguard">WireGuard (کرنل لینوکس)</option>
-                  </select>
-                  <p className="text-[10px] text-slate-500 mt-1">
-                    در صورت قطعی ترافیک روش اصلی، سرورها ظرف ۱ دقیقه به این روش سوییچ می‌کنند.
-                  </p>
-                </div>
-
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
                     <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
@@ -888,9 +1214,21 @@ export const NewTunnelWizard: React.FC<NewTunnelWizardProps> = ({ preset, onComp
                       type="text"
                       placeholder="پیش‌فرض: 55443"
                       value={port}
-                      onChange={(e) => setPort(e.target.value)}
-                      className="w-full bg-white dark:bg-[#131e36] border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-800 dark:text-slate-200 font-mono focus:outline-none focus:border-emerald-500"
+                      onChange={(e) => {
+                        setPort(e.target.value);
+                        if (portWarning) setPortWarning('');
+                      }}
+                      onBlur={() => checkPortAvailability(port)}
+                      className={`w-full bg-white dark:bg-[#131e36] border ${
+                        portWarning ? 'border-rose-500' : 'border-slate-300 dark:border-slate-700'
+                      } rounded-lg px-3 py-2 text-xs text-slate-800 dark:text-slate-200 font-mono focus:outline-none focus:border-emerald-500`}
                     />
+                    {portWarning && (
+                      <p className="text-[10px] text-rose-500 mt-1 flex items-center gap-1 font-medium">
+                        <AlertCircle className="w-3 h-3 shrink-0" />
+                        <span>{portWarning}</span>
+                      </p>
+                    )}
                   </div>
                 </div>
 
@@ -942,11 +1280,11 @@ export const NewTunnelWizard: React.FC<NewTunnelWizardProps> = ({ preset, onComp
       {/* Benchmark Modal */}
       {showBenchmarkModal && (
         <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-[#0f172a] border border-slate-800 rounded-2xl max-w-4xl w-full max-h-[90vh] overflow-y-auto shadow-2xl p-6 relative">
+          <div className="bg-white dark:bg-[#0f172a] border border-slate-200 dark:border-slate-800 rounded-2xl max-w-4xl w-full max-h-[90vh] overflow-y-auto shadow-2xl p-6 relative">
             <button
               type="button"
               onClick={() => setShowBenchmarkModal(false)}
-              className="absolute top-4 left-4 p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
+              className="absolute top-4 left-4 p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
             >
               <X className="w-5 h-5" />
             </button>
