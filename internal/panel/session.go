@@ -40,12 +40,40 @@ func NewSessionManager(ttl time.Duration) *SessionManager {
 	}
 }
 
+// TTL returns the currently configured session lifetime.
+func (sm *SessionManager) TTL() time.Duration {
+	sm.mu.RLock()
+	defer sm.mu.RUnlock()
+	return sm.ttl
+}
+
+// SetTTL updates the session lifetime for new and active sessions.
+func (sm *SessionManager) SetTTL(ttl time.Duration) {
+	if ttl <= 0 {
+		ttl = DefaultSessionTTL
+	}
+	sm.mu.Lock()
+	defer sm.mu.Unlock()
+	sm.ttl = ttl
+	now := time.Now()
+	for k, s := range sm.sessions {
+		if now.After(s.ExpiresAt) {
+			delete(sm.sessions, k)
+			continue
+		}
+		s.ExpiresAt = now.Add(ttl)
+	}
+}
+
 // CreateSession generates a new session for username.
 func (sm *SessionManager) CreateSession(username string) (*Session, error) {
 	tokenBytes := make([]byte, 32)
 	if _, err := rand.Read(tokenBytes); err != nil {
 		return nil, fmt.Errorf("generate session token: %w", err)
 	}
+
+	sm.mu.Lock()
+	defer sm.mu.Unlock()
 
 	token := hex.EncodeToString(tokenBytes)
 	now := time.Now()
@@ -55,26 +83,34 @@ func (sm *SessionManager) CreateSession(username string) (*Session, error) {
 		CreatedAt: now,
 		ExpiresAt: now.Add(sm.ttl),
 	}
-
-	sm.mu.Lock()
-	defer sm.mu.Unlock()
 	sm.sessions[token] = s
 	return s, nil
 }
 
-// ValidateSession checks if token is valid and not expired.
+// ValidateSession checks if token is valid and not expired, extending sliding keep-alive TTL on activity.
 func (sm *SessionManager) ValidateSession(token string) (*Session, bool) {
+	now := time.Now()
 	sm.mu.RLock()
-	defer sm.mu.RUnlock()
-
 	s, ok := sm.sessions[token]
-	if !ok {
+	if !ok || now.After(s.ExpiresAt) {
+		sm.mu.RUnlock()
 		return nil, false
 	}
-	if time.Now().After(s.ExpiresAt) {
-		return nil, false
+	ttl := sm.ttl
+	needsExtend := s.ExpiresAt.Sub(now) < ttl-time.Minute
+	cp := *s
+	sm.mu.RUnlock()
+
+	if needsExtend {
+		sm.mu.Lock()
+		if s2, ok2 := sm.sessions[token]; ok2 && !now.After(s2.ExpiresAt) {
+			s2.ExpiresAt = now.Add(sm.ttl)
+			cp = *s2
+		}
+		sm.mu.Unlock()
 	}
-	return s, true
+
+	return &cp, true
 }
 
 // RevokeSession deletes the session associated with token.

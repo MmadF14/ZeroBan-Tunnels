@@ -42,13 +42,18 @@ var errNotImplemented = errors.New("not implemented yet")
 const usage = `usage: zeroban <command> [args]
 
 commands:
-  serve          run the web panel and control agent
-  engine <name>  run the data plane for one tunnel
-  pair <link>    pair this server with a zb:// link (kharej role)
-  backup [file]  create a tar.gz backup of database and certificates
-  restore <file> restore database and certificates from a tar.gz archive
-  password [pw]  set or reset the panel admin password
-  version        print the version
+  serve            run the web panel and control agent
+  engine <name>    run the data plane for one tunnel
+  pair <link>      pair this server with a zb:// link (kharej role)
+  status           show tunnels, traffic, and service status
+  logs [tunnel]    show recent journald logs (-n N, -f)
+  restart [tunnel] restart panel or a tunnel engine service
+  diag             run local diagnostics (conntrack, DB, tunnels)
+  update [flags]   update binary from GitHub Releases (--version, --rollback, --dry-run)
+  backup [file]    create a tar.gz backup of database and certificates
+  restore <file>   restore database and certificates from a tar.gz archive
+  password [pw]    set or reset the panel admin password
+  version          print the version
 `
 
 var runServeFunc = runServe
@@ -106,6 +111,22 @@ func run(args []string, stdout, stderr io.Writer) int {
 			newPass = rest[0]
 		}
 		return report(stderr, cmd, runSetPassword(newPass, stdout))
+	case "status":
+		if len(rest) != 0 {
+			return usageError(stderr, "status takes no arguments")
+		}
+		return report(stderr, cmd, runStatus(stdout))
+	case "logs":
+		return report(stderr, cmd, runLogs(rest, stdout, stderr))
+	case "restart":
+		return report(stderr, cmd, runRestart(rest, stdout))
+	case "diag":
+		if len(rest) != 0 {
+			return usageError(stderr, "diag takes no arguments")
+		}
+		return report(stderr, cmd, runDiag(stdout))
+	case "update":
+		return report(stderr, cmd, runUpdate(rest, stdout))
 	case "help", "-h", "--help":
 		fmt.Fprint(stdout, usage)
 		return exitOK
@@ -222,6 +243,9 @@ func runServe() error {
 		_ = failoverMgr.Run(ctx)
 	}()
 
+	acmeDomain, _ := st.GetSetting(ctx, "acme_domain")
+	acmeEmail, _ := st.GetSetting(ctx, "acme_email")
+
 	srv, err := panel.NewServer(panel.ServerConfig{
 		Store:       st,
 		FwdMgr:      fwdMgr,
@@ -229,6 +253,8 @@ func runServe() error {
 		ListenAddr:  listenAddr,
 		TLSCertFile: certFile,
 		TLSKeyFile:  keyFile,
+		ACMEDomain:  acmeDomain,
+		ACMEEmail:   acmeEmail,
 		Logger:      logger,
 		Broadcaster: broadcaster,
 	})
@@ -412,8 +438,9 @@ func ensureSystemDependencies(log *slog.Logger) {
 	for _, mod := range []string{"wireguard", "ip_gre", "ipip", "sit"} {
 		_ = exec.Command("modprobe", mod).Run()
 	}
-	// Ensure IPv4 forwarding is active
+	// Ensure IPv4 & IPv6 forwarding is active
 	_ = os.WriteFile("/proc/sys/net/ipv4/ip_forward", []byte("1\n"), 0644)
+	_ = os.WriteFile("/proc/sys/net/ipv6/conf/all/forwarding", []byte("1\n"), 0644)
 
 	// Tune high-throughput cross-border networking (BBR, 16MB socket buffers)
 	_ = exec.Command("modprobe", "tcp_bbr").Run()

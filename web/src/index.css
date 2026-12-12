@@ -3,77 +3,137 @@
 @tailwind utilities;
 
 :root {
-  --zb-bg: 9 13 22;
-  --zb-surface: 15 23 42;
-  --zb-card: 19 30 54;
+  --zb-bg: 5 8 17;
+  --zb-surface: 11 17 32;
+  --zb-card: 15 23 42;
+  --zb-elevated: 22 33 58;
   --zb-border: 30 41 59;
   --zb-text: 248 250 252;
   --zb-text-muted: 148 163 184;
-  --zb-glass-panel: rgba(19, 30, 54, 0.75);
-  --zb-glass-card: rgba(15, 23, 42, 0.7);
-  --zb-border-subtle: rgba(255, 255, 255, 0.08);
+  --zb-glass-panel: rgba(11, 17, 32, 0.78);
+  --zb-glass-card: rgba(15, 23, 42, 0.68);
+  --zb-border-subtle: rgba(255, 255, 255, 0.075);
+  --zb-grid-line: rgba(148, 163, 184, 0.045);
 }
 
 html.light {
-  --zb-bg: 248 250 252;
+  --zb-bg: 244 247 252;
   --zb-surface: 255 255 255;
   --zb-card: 255 255 255;
+  --zb-elevated: 248 250 252;
   --zb-border: 226 232 240;
   --zb-text: 15 23 42;
   --zb-text-muted: 100 116 139;
-  --zb-glass-panel: rgba(255, 255, 255, 0.95);
-  --zb-glass-card: rgba(255, 255, 255, 0.98);
-  --zb-border-subtle: rgba(0, 0, 0, 0.08);
+  --zb-glass-panel: rgba(255, 255, 255, 0.88);
+  --zb-glass-card: rgba(255, 255, 255, 0.94);
+  --zb-border-subtle: rgba(15, 23, 42, 0.08);
+  --zb-grid-line: rgba(15, 23, 42, 0.035);
 }
 
 @layer base {
   html {
-    font-size: 16.5px;
+    font-size: 16px;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
-    font-family: 'Vazirmatn', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    font-family: 'Vazirmatn', 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   }
   body {
     background-color: rgb(var(--zb-bg));
     color: rgb(var(--zb-text));
-    font-family: 'Vazirmatn', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    font-family: 'Vazirmatn', 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
     font-size: 0.875rem;
-    transition: background-color 0.2s ease, color 0.2s ease;
+    transition: background-color 0.25s ease, color 0.25s ease;
   }
+}
+
+/* Subtle cyber architectural grid background */
+.zb-grid-bg {
+  background-size: 36px 36px;
+  background-image:
+    linear-gradient(to right, var(--zb-grid-line) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--zb-grid-line) 1px, transparent 1px);
+}
+
+.zb-dot-bg {
+  background-image: radial-gradient(var(--zb-grid-line) 1.25px, transparent 1.25px);
+  background-size: 20px 20px;
+}
+
+/* Modern Bento & Glass Surfaces */
+.bento-card {
+  background: var(--zb-glass-panel);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid var(--zb-border-subtle);
+  box-shadow: 0 4px 24px -4px rgba(0, 0, 0, 0.08);
+  transition: border-color 0.2s ease, box-shadow 0.25s ease, transform 0.2s ease;
+}
+
+html.dark .bento-card {
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.03) inset, 0 14px 34px -10px rgba(0, 0, 0, 0.55);
+}
+
+.bento-card-hover:hover {
+  border-color: rgba(16, 185, 129, 0.32);
+}
+
+html.dark .bento-card-hover:hover {
+  box-shadow: 0 0 0 1px rgba(16, 185, 129, 0.14) inset, 0 18px 40px -10px rgba(0, 0, 0, 0.7), 0 0 24px -8px rgba(16, 185, 129, 0.18);
 }
 
 .glass-panel {
   background: var(--zb-glass-panel);
-  backdrop-filter: blur(14px);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
   border: 1px solid var(--zb-border-subtle);
 }
 
 .glass-card {
   background: var(--zb-glass-card);
-  backdrop-filter: blur(10px);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
   border: 1px solid var(--zb-border-subtle);
 }
 
+@layer components {
+  /* Modern Inputs & Selects */
+  .zb-input {
+    @apply w-full bg-slate-50/90 dark:bg-[#0d1528]/90 border border-slate-200/90 dark:border-slate-700/70 rounded-xl px-3.5 py-2.5 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 transition-all duration-200 focus:outline-none focus:border-emerald-500 dark:focus:border-emerald-400 focus:ring-2 focus:ring-emerald-500/15;
+  }
+
+  .zb-btn-primary {
+    @apply inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-white font-bold text-xs shadow-lg shadow-emerald-500/20 hover:shadow-emerald-500/35 active:scale-[0.98] transition-all duration-200 disabled:opacity-50 disabled:pointer-events-none;
+  }
+
+  .zb-btn-cyan {
+    @apply inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-500 hover:from-cyan-400 hover:to-blue-400 text-white font-bold text-xs shadow-lg shadow-cyan-500/20 hover:shadow-cyan-500/35 active:scale-[0.98] transition-all duration-200 disabled:opacity-50 disabled:pointer-events-none;
+  }
+
+  .zb-btn-secondary {
+    @apply inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200/80 dark:bg-slate-800/70 dark:hover:bg-slate-700/80 text-slate-700 dark:text-slate-200 border border-slate-200/90 dark:border-slate-700/70 font-semibold text-xs active:scale-[0.98] transition-all duration-200 disabled:opacity-50;
+  }
+}
+
 .neon-border-emerald {
-  box-shadow: 0 0 15px -3px rgba(16, 185, 129, 0.2), 0 0 6px -2px rgba(16, 185, 129, 0.2);
+  box-shadow: 0 0 20px -4px rgba(16, 185, 129, 0.25), 0 0 6px -2px rgba(16, 185, 129, 0.2);
 }
 
 .neon-border-cyan {
-  box-shadow: 0 0 15px -3px rgba(6, 182, 212, 0.2), 0 0 6px -2px rgba(6, 182, 212, 0.2);
+  box-shadow: 0 0 20px -4px rgba(6, 182, 212, 0.25), 0 0 6px -2px rgba(6, 182, 212, 0.2);
 }
 
-/* Custom scrollbars */
+/* Custom sleek scrollbars */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
 ::-webkit-scrollbar-track {
-  background: var(--zb-bg);
+  background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: var(--zb-border);
+  background: rgba(148, 163, 184, 0.25);
   border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: var(--zb-text-muted);
+  background: rgba(148, 163, 184, 0.45);
 }

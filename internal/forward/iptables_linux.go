@@ -349,14 +349,69 @@ func (b *iptablesBackend) initChains(ctx context.Context) error {
 }
 
 func (b *iptablesBackend) flushTunnelRules(ctx context.Context, cfg Config) error {
-	// Flush our custom chains
-	_ = b.run(ctx, "-t", "filter", "-F", "ZB-INPUT")
-	_ = b.run(ctx, "-t", "nat", "-F", "ZB-PREROUTING")
-	_ = b.run(ctx, "-t", "nat", "-F", "ZB-POSTROUTING")
-	_ = b.run(ctx, "-t", "filter", "-F", "ZB-FORWARD")
-	_ = b.run(ctx, "-t", "mangle", "-F", "ZB-FORWARD")
-	_ = b.run(ctx, "-t", "mangle", "-F", "ZB-PREROUTING")
-	_ = b.run(ctx, "-t", "mangle", "-F", "ZB-OUTPUT")
+	iface := cfg.IfaceName()
+	markHex := fmt.Sprintf("0x%x", cfg.Mark)
+
+	// Only remove rules belonging to THIS tunnel so multiple tunnels on the same
+	// host never wipe each other's iptables rules.
+	tokens := []string{iface, markHex}
+	if cfg.KharejIP.IsValid() {
+		tokens = append(tokens, cfg.KharejIP.String())
+	}
+	if cfg.IranIP.IsValid() {
+		tokens = append(tokens, cfg.IranIP.String())
+	}
+	for _, f := range cfg.Forwards {
+		if f.TargetAddr != "" && f.TargetAddr != "127.0.0.1" {
+			tokens = append(tokens, f.TargetAddr)
+		}
+	}
+	for _, p := range cfg.Peers {
+		if p.IP.IsValid() {
+			tokens = append(tokens, p.IP.String())
+		}
+	}
+
+	chains := []struct {
+		table string
+		chain string
+	}{
+		{"filter", "ZB-INPUT"},
+		{"nat", "ZB-PREROUTING"},
+		{"nat", "ZB-POSTROUTING"},
+		{"filter", "ZB-FORWARD"},
+		{"mangle", "ZB-FORWARD"},
+		{"mangle", "ZB-PREROUTING"},
+		{"mangle", "ZB-OUTPUT"},
+	}
+
+	for _, c := range chains {
+		out, err := sysutil.Run(ctx, iptablesTimeout, "iptables", "-t", c.table, "-S", c.chain)
+		if err != nil {
+			continue
+		}
+		for _, line := range strings.Split(string(out), "\n") {
+			line = strings.TrimSpace(line)
+			if !strings.HasPrefix(line, "-A "+c.chain+" ") {
+				continue
+			}
+			matched := false
+			for _, tok := range tokens {
+				if tok != "" && strings.Contains(line, tok) {
+					matched = true
+					break
+				}
+			}
+			if !matched {
+				continue
+			}
+			fields := strings.Fields(line)
+			if len(fields) >= 2 && fields[0] == "-A" {
+				args := append([]string{"-t", c.table, "-D"}, fields[1:]...)
+				_ = b.run(ctx, args...)
+			}
+		}
+	}
 	return nil
 }
 

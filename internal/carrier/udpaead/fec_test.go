@@ -187,3 +187,94 @@ func TestEntropy_ShannonEntropy(t *testing.T) {
 		t.Fatalf("expected high Shannon entropy (>= 7.5), got %f", entropy)
 	}
 }
+
+func TestFECEncoderDecoder_PartialFlushAndVariableSizes(t *testing.T) {
+	enc, err := NewFECEncoder(FECConfig{
+		DataShards:    10,
+		ParityShards:  3,
+		FlushInterval: 5 * time.Millisecond,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dec := NewFECDecoder()
+
+	// Gaming scenario: 2 variable-length packets in a 5ms window (52B voice/input + 240B state update)
+	pkt0 := bytes.Repeat([]byte{0x45, 0x10, 0xaa, 0xbb}, 13) // 52 bytes
+	pkt1 := bytes.Repeat([]byte{0x45, 0x00, 0xcc, 0xdd, 0xee, 0xff}, 40) // 240 bytes
+
+	dp0, pp0, err := enc.Input(pkt0)
+	if err != nil || len(pp0) != 0 {
+		t.Fatalf("dp0 err=%v, pp0=%d", err, len(pp0))
+	}
+	dp1, pp1, err := enc.Input(pkt1)
+	if err != nil || len(pp1) != 0 {
+		t.Fatalf("dp1 err=%v, pp1=%d", err, len(pp1))
+	}
+	_ = dp0 // Simulate network dropping the 52-byte packet!
+
+	// Deliver only dp1 (240B)
+	emit, rec, err := dec.Input(dp1)
+	if err != nil || !bytes.Equal(emit, pkt1) || len(rec) != 0 {
+		t.Fatalf("dp1 decode err=%v, rec=%d", err, len(rec))
+	}
+
+	// Wait for partial gaming group flush
+	time.Sleep(8 * time.Millisecond)
+	flushed := enc.CheckFlush()
+	if len(flushed) == 0 {
+		t.Fatal("expected partial group parity flush")
+	}
+
+	var recovered [][]byte
+	for _, pp := range flushed {
+		_, r, err := dec.Input(pp)
+		if err != nil {
+			t.Fatalf("parity decode failed: %v", err)
+		}
+		recovered = append(recovered, r...)
+	}
+
+	if len(recovered) != 1 {
+		t.Fatalf("expected 1 recovered packet from partial flush, got %d", len(recovered))
+	}
+	if len(recovered[0]) != len(pkt0) || !bytes.Equal(recovered[0], pkt0) {
+		t.Fatalf("recovered packet length/content mismatch: got %d bytes, want exact %d bytes", len(recovered[0]), len(pkt0))
+	}
+}
+
+func TestFEC_AdaptiveParityScaling(t *testing.T) {
+	enc, err := NewFECEncoder(FECConfig{
+		DataShards:    10,
+		ParityShards:  3,
+		FlushInterval: 10 * time.Millisecond,
+		Adaptive:      true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dec := NewFECDecoder()
+
+	// Clean link (0% loss) -> 0 parity overhead, decoder emits directly
+	enc.SetObservedLoss(0.0)
+	if got := enc.EffectiveParity(); got != 0 {
+		t.Fatalf("clean link parity = %d, want 0", got)
+	}
+	payload := []byte("clean-link-packet")
+	dp, pp, err := enc.Input(payload)
+	if err != nil || len(pp) != 0 || dp.TotalParity != 0 {
+		t.Fatalf("clean link input err=%v pp=%d totalParity=%d", err, len(pp), dp.TotalParity)
+	}
+	emit, rec, err := dec.Input(dp)
+	if err != nil || !bytes.Equal(emit, payload) || len(rec) != 0 {
+		t.Fatalf("clean link decode failed: err=%v rec=%d", err, len(rec))
+	}
+
+	// Heavy loss (20% sustained) -> parity scales up to 2x base (6)
+	for i := 0; i < 10; i++ {
+		enc.SetObservedLoss(0.20)
+	}
+	if got := enc.EffectiveParity(); got != 6 {
+		t.Fatalf("heavy loss parity = %d, want 6", got)
+	}
+}

@@ -1,6 +1,42 @@
+# Compiled binaries & release artifacts
 /bin/
-node_modules/
 /dist/
 *.exe
-zeroban-linux-*
+*.out
+*.test
+/zeroban
+/zeroban-linux-*
+*.tar.gz
+SHA256SUMS
 
+# Frontend / Node
+node_modules/
+web/node_modules/
+web/.vite/
+npm-debug.log*
+yarn-error.log*
+
+# Local runtime state, databases, certificates & backups
+*.db
+*.db-shm
+*.db-wal
+*.crt
+*.key
+*.pem
+zeroban-backup-*
+initial-setup
+
+# Coverage & profiles
+coverage.out
+*.prof
+
+# OS & Editor files
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+.env
+.env.local

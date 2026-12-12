@@ -4,6 +4,7 @@ import (
 	"embed"
 	"io/fs"
 	"net/http"
+	"path"
 	"strings"
 )
 
@@ -47,6 +48,20 @@ func StaticHandler() http.Handler {
 				r2.URL.Path = "/" + assetPath
 				fileServer.ServeHTTP(w, r2)
 				return
+			}
+		}
+
+		// If nested SPA route requests root-level icon/static file (e.g. /tunnels/shield.svg)
+		if strings.Contains(cleanPath, "/") {
+			base := path.Base(cleanPath)
+			if base != "" && base != "index.html" && strings.Contains(base, ".") {
+				if f, err := sub.Open(base); err == nil {
+					_ = f.Close()
+					r2 := r.Clone(r.Context())
+					r2.URL.Path = "/" + base
+					fileServer.ServeHTTP(w, r2)
+					return
+				}
 			}
 		}
 

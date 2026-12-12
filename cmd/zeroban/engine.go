@@ -158,34 +158,60 @@ func runEngine(name string) error {
 	var c carrier.Carrier
 	switch t.EffectiveMethod() {
 	case config.MethodUDPAEAD, config.MethodRUDPFEC, config.MethodKCPFEC, config.MethodGOSTQUIC, config.MethodPacket, config.MethodBackPack:
-		profile := t.Profile
-		if (t.EffectiveMethod() == config.MethodPacket || t.EffectiveMethod() == config.MethodBackPack) && profile == "" {
-			profile = "packet-entropy"
+		effMethod := t.EffectiveMethod()
+		profile := strings.TrimSpace(t.Profile)
+		appendFraming := func(base, tag string) string {
+			low := strings.ToLower(base)
+			if strings.Contains(low, tag) {
+				return base
+			}
+			if base == "" {
+				return tag
+			}
+			return base + "-" + tag
 		}
-		if t.EffectiveMethod() == config.MethodRUDPFEC && profile == "" {
-			profile = "gaming"
+		switch effMethod {
+		case config.MethodPacket, config.MethodBackPack:
+			profile = appendFraming(profile, udpaead.ProfilePacketEntropy)
+		case config.MethodRUDPFEC, config.MethodKCPFEC:
+			profile = appendFraming(profile, udpaead.ProfileGaming)
+		case config.MethodGOSTQUIC:
+			profile = appendFraming(profile, udpaead.ProfileQUIC)
 		}
+
 		fecEnabled := t.FECEnabled
-		if t.EffectiveMethod() == config.MethodRUDPFEC || t.EffectiveMethod() == config.MethodKCPFEC {
+		if effMethod == config.MethodRUDPFEC || effMethod == config.MethodKCPFEC {
 			fecEnabled = true
 		}
 		fecData := t.FECData
 		if fecData <= 0 {
-			fecData = 10
+			if effMethod == config.MethodKCPFEC {
+				fecData = 8
+			} else {
+				fecData = 10
+			}
 		}
 		fecParity := t.FECParity
 		if fecParity <= 0 {
-			fecParity = 3
+			if effMethod == config.MethodKCPFEC {
+				fecParity = 2
+			} else {
+				fecParity = 3
+			}
 		}
 		fecTimeout := t.FECTimeoutMS
 		if fecTimeout <= 0 {
-			fecTimeout = 10
+			if effMethod == config.MethodKCPFEC {
+				fecTimeout = 5
+			} else {
+				fecTimeout = 10
+			}
 		}
 		entropyMode := t.EntropyMode
 		if entropyMode == "" {
-			if t.EffectiveMethod() == config.MethodRUDPFEC {
+			if effMethod == config.MethodRUDPFEC || effMethod == config.MethodKCPFEC {
 				entropyMode = udpaead.EntropyModeGaming
-			} else if t.EffectiveMethod() == config.MethodPacket || t.EffectiveMethod() == config.MethodBackPack {
+			} else if effMethod == config.MethodPacket || effMethod == config.MethodBackPack {
 				entropyMode = udpaead.EntropyModeMaxStealth
 			} else {
 				entropyMode = udpaead.EntropyModeBalanced

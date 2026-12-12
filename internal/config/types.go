@@ -123,8 +123,11 @@ type Tunnel struct {
 	FECAdaptive  bool      `json:"fec_adaptive,omitempty"`   // Dynamic adaptation to loss rates
 	EntropyMode  string    `json:"entropy_mode,omitempty"`   // "gaming", "balanced", "max-stealth"
 	AutoRestart  int       `json:"auto_restart,omitempty"`   // Periodic auto-restart interval in minutes (0 = disabled)
-	RxBytes      uint64    `json:"rx_bytes"`                 // Total bytes received / downloaded
-	TxBytes      uint64    `json:"tx_bytes"`                 // Total bytes sent / uploaded
+	RxBytes      uint64    `json:"rx_bytes"`                 // Total cumulative bytes received / downloaded
+	TxBytes      uint64    `json:"tx_bytes"`                 // Total cumulative bytes sent / uploaded
+	IfaceIndex   int       `json:"-"`                        // Last seen kernel interface ifindex
+	IfaceRx      uint64    `json:"-"`                        // Last seen kernel interface rx_bytes
+	IfaceTx      uint64    `json:"-"`                        // Last seen kernel interface tx_bytes
 	CreatedAt    time.Time `json:"created_at,omitempty"`
 	UpdatedAt    time.Time `json:"updated_at,omitempty"`
 }
@@ -186,21 +189,33 @@ type Forward struct {
 
 // Event is one entry in the event timeline. TunnelID 0 means not tied to a tunnel.
 type Event struct {
-	ID       int64
-	TunnelID int64
-	At       time.Time
-	Level    Level
-	Kind     string
-	Message  string
+	ID       int64     `json:"id"`
+	TunnelID int64     `json:"tunnel_id,omitempty"`
+	At       time.Time `json:"at"`
+	Level    Level     `json:"level"`
+	Kind     string    `json:"kind"`
+	Message  string    `json:"message"`
 }
 
 // SoakResult records one soak-test run. A zero EndedAt means still running.
 type SoakResult struct {
-	ID          int64
-	Method      Method
-	Port        int
-	StartedAt   time.Time
-	EndedAt     time.Time
-	DeathReason string
-	Notes       string
+	ID          int64     `json:"id"`
+	Method      Method    `json:"method"`
+	Port        int       `json:"port"`
+	StartedAt   time.Time `json:"started_at"`
+	EndedAt     time.Time `json:"ended_at,omitempty"`
+	DeathReason string    `json:"death_reason,omitempty"`
+	Notes       string    `json:"notes,omitempty"`
+}
+
+// MetricPoint is one historical telemetry sample for a tunnel.
+type MetricPoint struct {
+	ID       int64     `json:"id,omitempty"`
+	TunnelID int64     `json:"tunnel_id"`
+	At       time.Time `json:"at"`
+	RxBytes  uint64    `json:"rx_bytes"`
+	TxBytes  uint64    `json:"tx_bytes"`
+	RTTMs    float64   `json:"rtt_ms"`
+	LossPct  float64   `json:"loss_pct"`
+	Up       bool      `json:"up"`
 }

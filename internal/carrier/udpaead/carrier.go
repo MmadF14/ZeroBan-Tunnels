@@ -75,6 +75,7 @@ type Carrier struct {
 
 	remoteAddr   *net.UDPAddr
 	remoteAddrMu sync.RWMutex
+	isServer     bool
 
 	state      atomic.Pointer[carrier.State]
 	counters   carrier.AtomicCounters
@@ -245,6 +246,7 @@ func (c *Carrier) Start(ctx context.Context) error {
 	} else {
 		isServer = isForward // Default reverse: Kharej is client. In direct mode: Kharej is server.
 	}
+	c.isServer = isServer
 
 	var laddr *net.UDPAddr
 	if isServer {
@@ -571,8 +573,8 @@ func (c *Carrier) recvLoop(conn *net.UDPConn) {
 			c.log.Info("carrier state up", logging.KeyPeer, peer.String())
 		}
 
-		// Reverse mode: update peer address on Iran
-		if c.cfg.Role == config.RoleIran {
+		// Server side (Iran in reverse mode, Kharej in direct mode) learns/updates peer UDP address
+		if c.isServer {
 			if changed := c.setRemoteAddr(peer); changed {
 				c.counters.IncPeerAddrChange()
 			}
@@ -700,7 +702,11 @@ func (c *Carrier) fecFlushLoop() {
 	if flushDur <= 0 {
 		flushDur = 10 * time.Millisecond
 	}
-	ticker := time.NewTicker(flushDur / 2)
+	tickInterval := flushDur / 2
+	if tickInterval < time.Millisecond {
+		tickInterval = time.Millisecond
+	}
+	ticker := time.NewTicker(tickInterval)
 	defer ticker.Stop()
 
 	for {
@@ -818,7 +824,7 @@ func (c *Carrier) doHop() {
 		return
 	}
 
-	if c.cfg.Role == config.RoleKharej {
+	if !c.isServer {
 		newRaddr, err := net.ResolveUDPAddr("udp", net.JoinHostPort(c.cfg.IranAddr, fmt.Sprintf("%d", newPort)))
 		if err != nil {
 			c.rl.Log(slog.LevelWarn, "hop_resolve_fail", "failed to resolve hop port",
@@ -832,14 +838,14 @@ func (c *Carrier) doHop() {
 
 		c.currentPort.Store(int32(newPort))
 		c.counters.IncHopSwitch()
-		c.log.Info("kharej hopped to new port", "slot", newSlot, "old_port", oldPort, "new_port", newPort)
+		c.log.Info("client hopped to new port", "slot", newSlot, "old_port", oldPort, "new_port", newPort)
 
 		// Send keepalive to establish connection on new port
 		_ = c.sendKeepalive()
 		return
 	}
 
-	// On Iran (server): listen on new port while retaining previous port for transition grace
+	// On server side: listen on new port while retaining previous port for transition grace
 	listenHost := c.cfg.ListenAddr
 	if listenHost == "" {
 		listenHost = "0.0.0.0"
@@ -852,6 +858,8 @@ func (c *Carrier) doHop() {
 			"port", newPort, logging.KeyReason, err.Error())
 		return
 	}
+	_ = newConn.SetReadBuffer(4 * 1024 * 1024)
+	_ = newConn.SetWriteBuffer(4 * 1024 * 1024)
 
 	c.connMu.Lock()
 	oldPrev := c.prevConn

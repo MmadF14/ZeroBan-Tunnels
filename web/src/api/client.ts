@@ -1,11 +1,9 @@
 import { Tunnel, Forward, TunnelHealth, SystemEvent, PreviewResponse, ApplyResponse, VerifyResponse, PMTUResult, TCPResult, TracerouteHop, ClockSkewResult, BanReport, ConntrackStats, SoakResult, StartSoakRequest, Method, LoginResponse, BenchmarkReport, CheckPortResponse } from '../types';
+import { detectPanelBasePath } from '../utils/routing';
 
 function detectBaseUrl(): string {
   if (typeof window === 'undefined') return '';
-  const pathname = window.location.pathname;
-  // If URL has path prefix e.g. /b939d9411987f4f9/ or /custom-prefix
-  const clean = pathname.replace(/\/index\.html$/, '').replace(/\/+$/, '');
-  return clean;
+  return detectPanelBasePath(window.location.pathname);
 }
 
 class ApiClient {
@@ -107,6 +105,34 @@ class ApiClient {
 
   async getTunnel(id: number): Promise<Tunnel> {
     return this.request<Tunnel>(`/api/tunnels/${id}`);
+  }
+
+  async getTunnelMetrics(id: number, hours = 24): Promise<Array<{
+    id?: number;
+    tunnel_id: number;
+    at: string;
+    rx_bytes: number;
+    tx_bytes: number;
+    rtt_ms: number;
+    loss_pct: number;
+    up: boolean;
+  }>> {
+    const res = await this.request<any[]>(`/api/tunnels/${id}/metrics?hours=${hours}`);
+    return Array.isArray(res) ? res : [];
+  }
+
+  async syncTunnelConfig(id: number, payload: {
+    method?: string;
+    port?: number;
+    mtu?: number;
+    sni?: string;
+    profile?: string;
+    rollback_sec?: number;
+  }): Promise<{ synced: boolean; rollback_sec?: number; message?: string }> {
+    return this.request(`/api/tunnels/${id}/sync`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
   }
 
   async createTunnel(tunnel: any): Promise<Tunnel & { link?: string }> {

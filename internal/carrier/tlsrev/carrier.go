@@ -219,12 +219,35 @@ func (c *Carrier) startServer() error {
 		c.setState(carrier.StateDown)
 		return fmt.Errorf("listen tcp %s: %w", addr, err)
 	}
-	c.listener = tls.NewListener(ln, tlsConfig)
+	c.listener = tls.NewListener(&tcpNoDelayListener{Listener: ln}, tlsConfig)
 
 	c.wg.Add(1)
 	go c.acceptLoop()
 
 	return nil
+}
+
+type tcpNoDelayListener struct {
+	net.Listener
+}
+
+func (l *tcpNoDelayListener) Accept() (net.Conn, error) {
+	conn, err := l.Listener.Accept()
+	if err != nil {
+		return nil, err
+	}
+	tuneTCPConn(conn)
+	return conn, nil
+}
+
+func tuneTCPConn(conn net.Conn) {
+	if tcpConn, ok := conn.(*net.TCPConn); ok {
+		_ = tcpConn.SetNoDelay(true)
+		_ = tcpConn.SetKeepAlive(true)
+		_ = tcpConn.SetKeepAlivePeriod(20 * time.Second)
+		_ = tcpConn.SetReadBuffer(4 * 1024 * 1024)
+		_ = tcpConn.SetWriteBuffer(4 * 1024 * 1024)
+	}
 }
 
 func (c *Carrier) acceptLoop() {
@@ -342,6 +365,7 @@ func (c *Carrier) dialStream(ctx context.Context, target string, streamID uint32
 	if err != nil {
 		return nil, fmt.Errorf("tcp dial: %w", err)
 	}
+	tuneTCPConn(rawConn)
 
 	uconn := utls.UClient(rawConn, &utls.Config{
 		ServerName:         c.cfg.SNI,

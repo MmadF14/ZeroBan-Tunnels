@@ -159,6 +159,26 @@ ALTER TABLE tunnels ADD COLUMN auto_restart INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE tunnels ADD COLUMN rx_bytes INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE tunnels ADD COLUMN tx_bytes INTEGER NOT NULL DEFAULT 0;
 `,
+	// 9: persistent interface counter baseline (iface_index, iface_rx, iface_tx) so restarts never reset traffic
+	`
+ALTER TABLE tunnels ADD COLUMN iface_index INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE tunnels ADD COLUMN iface_rx INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE tunnels ADD COLUMN iface_tx INTEGER NOT NULL DEFAULT 0;
+`,
+	// 10: historical per-tunnel metrics (traffic, RTT, loss, uptime) for 24h/7d charts
+	`
+CREATE TABLE tunnel_metrics (
+	id         INTEGER PRIMARY KEY,
+	tunnel_id  INTEGER NOT NULL REFERENCES tunnels(id) ON DELETE CASCADE,
+	at         INTEGER NOT NULL,
+	rx_bytes   INTEGER NOT NULL DEFAULT 0,
+	tx_bytes   INTEGER NOT NULL DEFAULT 0,
+	rtt_ms     REAL NOT NULL DEFAULT 0,
+	loss_pct   REAL NOT NULL DEFAULT 0,
+	up         INTEGER NOT NULL DEFAULT 1
+);
+CREATE INDEX tunnel_metrics_tid_at ON tunnel_metrics(tunnel_id, at);
+`,
 }
 
 // SchemaVersion is the schema version this binary expects.

@@ -3,6 +3,7 @@ package forward
 import (
 	"errors"
 	"fmt"
+	"hash/fnv"
 	"net/netip"
 
 	"github.com/MmadF14/zeroban-tunnels/internal/config"
@@ -92,13 +93,21 @@ func ParseConfig(tunnelName string, role config.Role, subnetStr string, forwards
 		return Config{}, err
 	}
 
+	// Derive unique, deterministic fwmark and routing table ID per tunnel
+	// (range 10000..59999 avoids Linux reserved tables 0, 253, 254, 255 and avoids
+	// multi-tunnel collisions on the same host).
+	h := fnv.New32a()
+	_, _ = h.Write([]byte(tunnelName))
+	tableID := 10000 + int(h.Sum32()%50000)
+	mark := uint32(tableID)
+
 	return Config{
 		TunnelName: tunnelName,
 		Role:       role,
 		Subnet:     subnetStr,
 		Forwards:   forwards,
-		Mark:       DefaultMark,
-		TableID:    DefaultTableID,
+		Mark:       mark,
+		TableID:    tableID,
 		IranIP:     iranIP,
 		KharejIP:   kharejIP,
 	}, nil

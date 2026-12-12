@@ -227,6 +227,7 @@ func (c *Carrier) serverLoop() {
 			}
 			continue
 		}
+		tuneSSTCPConn(conn)
 
 		go c.handleServerConn(conn)
 	}
@@ -302,13 +303,28 @@ func (c *Carrier) clientLoop() {
 	}
 }
 
+func tuneSSTCPConn(conn net.Conn) {
+	if tcpConn, ok := conn.(*net.TCPConn); ok {
+		_ = tcpConn.SetNoDelay(true)
+		_ = tcpConn.SetKeepAlive(true)
+		_ = tcpConn.SetKeepAlivePeriod(20 * time.Second)
+		_ = tcpConn.SetReadBuffer(4 * 1024 * 1024)
+		_ = tcpConn.SetWriteBuffer(4 * 1024 * 1024)
+	}
+}
+
 func (c *Carrier) dial() (net.Conn, error) {
 	targetHost := c.cfg.IranAddr
 	targetPort := c.cfg.Port
 	addr := net.JoinHostPort(targetHost, fmt.Sprintf("%d", targetPort))
 
 	dialer := &net.Dialer{Timeout: 5 * time.Second}
-	return dialer.DialContext(c.ctx, "tcp", addr)
+	conn, err := dialer.DialContext(c.ctx, "tcp", addr)
+	if err != nil {
+		return nil, err
+	}
+	tuneSSTCPConn(conn)
+	return conn, nil
 }
 
 func (c *Carrier) handleClientConn(conn net.Conn) {

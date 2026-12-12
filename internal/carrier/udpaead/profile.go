@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"strings"
 
 	"golang.org/x/crypto/hkdf"
 )
@@ -33,24 +34,27 @@ type Profile interface {
 }
 
 // NewProfile returns the configured framing profile.
+// It also tolerates direction prefixes/labels ("reverse", "direct", "forward")
+// passed from the panel UI so directional profiles never break carrier startup.
 func NewProfile(name string, secret []byte) (Profile, error) {
-	switch name {
-	case "", ProfilePlain:
+	lower := strings.ToLower(strings.TrimSpace(name))
+	switch {
+	case lower == "", lower == ProfilePlain, lower == "reverse", lower == "direct", lower == "forward":
 		return &plainProfile{}, nil
-	case ProfileQUIC:
+	case lower == ProfileQUIC || strings.Contains(lower, ProfileQUIC):
 		r := hkdf.New(sha256.New, secret, nil, []byte("zeroban udp-aead quic dcid v1"))
 		var dcid [8]byte
 		if _, err := r.Read(dcid[:]); err != nil {
 			return nil, fmt.Errorf("udpaead: derive quic dcid: %w", err)
 		}
 		return &quicProfile{dcid: dcid}, nil
-	case ProfileDTLS:
+	case lower == ProfileDTLS || strings.Contains(lower, ProfileDTLS):
 		return &dtlsProfile{}, nil
-	case ProfileDNS:
+	case lower == ProfileDNS || strings.Contains(lower, ProfileDNS):
 		return &dnsProfile{}, nil
-	case ProfilePacketEntropy:
+	case lower == ProfilePacketEntropy || strings.Contains(lower, ProfilePacketEntropy):
 		return &packetEntropyProfile{}, nil
-	case ProfileGaming:
+	case lower == ProfileGaming || strings.Contains(lower, ProfileGaming):
 		return &gamingProfile{}, nil
 	default:
 		return nil, fmt.Errorf("udpaead: unknown profile %q", name)

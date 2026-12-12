@@ -13,12 +13,13 @@ import (
 
 // AutoRestartManager monitors tunnels and restarts them on scheduled intervals.
 type AutoRestartManager struct {
-	store       *store.Store
-	units       UnitManager
-	logger      *slog.Logger
-	interval    time.Duration
-	mu          sync.Mutex
-	lastRestart map[int64]time.Time
+	store           *store.Store
+	units           UnitManager
+	logger          *slog.Logger
+	interval        time.Duration
+	OnBeforeRestart func(ctx context.Context, tun *config.Tunnel)
+	mu              sync.Mutex
+	lastRestart     map[int64]time.Time
 }
 
 // NewAutoRestartManager creates a new AutoRestartManager.
@@ -90,6 +91,11 @@ func (a *AutoRestartManager) CheckOnce(ctx context.Context) {
 			a.logger.Info("triggering scheduled auto-restart for tunnel",
 				slog.String("tunnel", t.Name),
 				slog.Int("interval_minutes", t.AutoRestart))
+
+			if a.OnBeforeRestart != nil {
+				tCopy := t
+				a.OnBeforeRestart(ctx, &tCopy)
+			}
 
 			if err := a.units.Restart(ctx, unitName); err != nil {
 				a.logger.Error("auto-restart failed for tunnel unit",

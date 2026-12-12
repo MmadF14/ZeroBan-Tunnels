@@ -15,6 +15,7 @@ import (
 
 	"github.com/vishvananda/netlink"
 
+	"github.com/MmadF14/zeroban-tunnels/internal/carrier"
 	"github.com/MmadF14/zeroban-tunnels/internal/carrier/udpaead"
 	"github.com/MmadF14/zeroban-tunnels/internal/config"
 	"github.com/MmadF14/zeroban-tunnels/internal/engine"

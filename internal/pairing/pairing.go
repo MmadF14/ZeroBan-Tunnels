@@ -39,6 +39,22 @@ type Link struct {
 	MTU          int              `json:"mtu,omitempty"`
 	BackupMethod config.Method    `json:"backup_method,omitempty"`
 	BackupPort   int              `json:"backup_port,omitempty"`
+	DecoyAddr    string           `json:"decoy_addr,omitempty"`
+	FECEnabled   bool             `json:"fec_enabled,omitempty"`
+	FECData      int              `json:"fec_data,omitempty"`
+	FECParity    int              `json:"fec_parity,omitempty"`
+	FECTimeoutMS int              `json:"fec_timeout_ms,omitempty"`
+	FECAdaptive  bool             `json:"fec_adaptive,omitempty"`
+	EntropyMode  string           `json:"entropy_mode,omitempty"`
+	AWGJc        int              `json:"awg_jc,omitempty"`
+	AWGJmin      int              `json:"awg_jmin,omitempty"`
+	AWGJmax      int              `json:"awg_jmax,omitempty"`
+	AWGS1        int              `json:"awg_s1,omitempty"`
+	AWGS2        int              `json:"awg_s2,omitempty"`
+	AWGH1        uint32           `json:"awg_h1,omitempty"`
+	AWGH2        uint32           `json:"awg_h2,omitempty"`
+	AWGH3        uint32           `json:"awg_h3,omitempty"`
+	AWGH4        uint32           `json:"awg_h4,omitempty"`
 	SpareAddrs   []string         `json:"spare_addrs,omitempty"`
 	Forwards     []config.Forward `json:"forwards,omitempty"`
 }
@@ -127,6 +143,10 @@ func (l *Link) ToTunnel(role config.Role) *config.Tunnel {
 	if mtu == 0 {
 		mtu = 1420
 	}
+	fecEnabled := l.FECEnabled
+	if l.Method == config.MethodRUDPFEC || l.Method == config.MethodKCPFEC {
+		fecEnabled = true
+	}
 	return &config.Tunnel{
 		Name:         l.Name,
 		Role:         role,
@@ -141,6 +161,22 @@ func (l *Link) ToTunnel(role config.Role) *config.Tunnel {
 		Enabled:      true,
 		BackupMethod: l.BackupMethod,
 		BackupPort:   l.BackupPort,
+		DecoyAddr:    l.DecoyAddr,
+		FECEnabled:   fecEnabled,
+		FECData:      l.FECData,
+		FECParity:    l.FECParity,
+		FECTimeoutMS: l.FECTimeoutMS,
+		FECAdaptive:  l.FECAdaptive,
+		EntropyMode:  l.EntropyMode,
+		AWGJc:        l.AWGJc,
+		AWGJmin:      l.AWGJmin,
+		AWGJmax:      l.AWGJmax,
+		AWGS1:        l.AWGS1,
+		AWGS2:        l.AWGS2,
+		AWGH1:        l.AWGH1,
+		AWGH2:        l.AWGH2,
+		AWGH3:        l.AWGH3,
+		AWGH4:        l.AWGH4,
 		SpareAddrs:   l.SpareAddrs,
 		ActiveMode:   "primary",
 		ActiveAddr:   l.IranAddr,
@@ -170,6 +206,22 @@ func FromTunnel(t *config.Tunnel) (*Link, error) {
 		MTU:          t.MTU,
 		BackupMethod: t.BackupMethod,
 		BackupPort:   t.BackupPort,
+		DecoyAddr:    t.DecoyAddr,
+		FECEnabled:   t.FECEnabled,
+		FECData:      t.FECData,
+		FECParity:    t.FECParity,
+		FECTimeoutMS: t.FECTimeoutMS,
+		FECAdaptive:  t.FECAdaptive,
+		EntropyMode:  t.EntropyMode,
+		AWGJc:        t.AWGJc,
+		AWGJmin:      t.AWGJmin,
+		AWGJmax:      t.AWGJmax,
+		AWGS1:        t.AWGS1,
+		AWGS2:        t.AWGS2,
+		AWGH1:        t.AWGH1,
+		AWGH2:        t.AWGH2,
+		AWGH3:        t.AWGH3,
+		AWGH4:        t.AWGH4,
 		SpareAddrs:   t.SpareAddrs,
 	}, nil
 }

@@ -229,25 +229,26 @@ func (c *Carrier) serverLoop() {
 	var ln net.Listener
 	var err error
 
+	rawLn, err := net.Listen("tcp", addr)
+	if err != nil {
+		c.log.Error("wscdn server listen failed", "addr", addr, "err", err)
+		c.counters.IncDialFail()
+		return
+	}
+	ln = &wsNoDelayListener{Listener: rawLn}
+
 	if c.cfg.UseTLS {
-		cert, err := generateSelfSignedCert()
-		if err != nil {
-			c.log.Error("failed to generate TLS certificate", "err", err)
+		cert, certErr := generateSelfSignedCert()
+		if certErr != nil {
+			_ = ln.Close()
+			c.log.Error("failed to generate TLS certificate", "err", certErr)
 			return
 		}
 		tlsCfg := &tls.Config{
 			Certificates: []tls.Certificate{cert},
 			MinVersion:   tls.VersionTLS13,
 		}
-		ln, err = tls.Listen("tcp", addr, tlsCfg)
-	} else {
-		ln, err = net.Listen("tcp", addr)
-	}
-
-	if err != nil {
-		c.log.Error("wscdn server listen failed", "addr", addr, "err", err)
-		c.counters.IncDialFail()
-		return
+		ln = tls.NewListener(ln, tlsCfg)
 	}
 	defer ln.Close()
 
@@ -394,6 +395,29 @@ func (c *Carrier) clientLoop() {
 	}
 }
 
+type wsNoDelayListener struct {
+	net.Listener
+}
+
+func (l *wsNoDelayListener) Accept() (net.Conn, error) {
+	conn, err := l.Listener.Accept()
+	if err != nil {
+		return nil, err
+	}
+	tuneWSTCPConn(conn)
+	return conn, nil
+}
+
+func tuneWSTCPConn(conn net.Conn) {
+	if tcpConn, ok := conn.(*net.TCPConn); ok {
+		_ = tcpConn.SetNoDelay(true)
+		_ = tcpConn.SetKeepAlive(true)
+		_ = tcpConn.SetKeepAlivePeriod(20 * time.Second)
+		_ = tcpConn.SetReadBuffer(4 * 1024 * 1024)
+		_ = tcpConn.SetWriteBuffer(4 * 1024 * 1024)
+	}
+}
+
 func (c *Carrier) dial() (net.Conn, error) {
 	targetHost := c.cfg.IranAddr
 	targetPort := c.cfg.Port
@@ -403,22 +427,27 @@ func (c *Carrier) dial() (net.Conn, error) {
 		hostHeader = targetHost
 	}
 
-	var conn net.Conn
-	var err error
-
 	dialer := &net.Dialer{Timeout: 5 * time.Second}
+	rawConn, err := dialer.DialContext(c.ctx, "tcp", addr)
+	if err != nil {
+		return nil, fmt.Errorf("tcp dial %s: %w", addr, err)
+	}
+	tuneWSTCPConn(rawConn)
+
+	conn := rawConn
 	if c.cfg.UseTLS {
 		tlsCfg := &tls.Config{
 			ServerName:         hostHeader,
 			InsecureSkipVerify: true,
 		}
-		conn, err = tls.DialWithDialer(dialer, "tcp", addr, tlsCfg)
-	} else {
-		conn, err = dialer.DialContext(c.ctx, "tcp", addr)
-	}
-
-	if err != nil {
-		return nil, fmt.Errorf("tcp dial %s: %w", addr, err)
+		tlsConn := tls.Client(rawConn, tlsCfg)
+		_ = tlsConn.SetDeadline(time.Now().Add(5 * time.Second))
+		if err := tlsConn.HandshakeContext(c.ctx); err != nil {
+			_ = rawConn.Close()
+			return nil, fmt.Errorf("tls handshake %s: %w", addr, err)
+		}
+		_ = tlsConn.SetDeadline(time.Time{})
+		conn = tlsConn
 	}
 
 	// Client WebSocket Handshake

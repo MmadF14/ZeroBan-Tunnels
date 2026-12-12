@@ -241,9 +241,10 @@ func (c *Carrier) setupLinuxTunnel() error {
 			allowedIPs += "," + c.cfg.PeerIP + "/32"
 		}
 
+		hasPeerEndpoint := remote != "" && remote != "127.0.0.1" && remote != "0.0.0.0" && remote != "any" && remote != "localhost"
 		var wgCmd *exec.Cmd
-		if c.cfg.Role == config.RoleKharej && c.cfg.RemoteAddr != "" {
-			peerEndpoint := net.JoinHostPort(c.cfg.RemoteAddr, strconv.Itoa(listenPort))
+		if hasPeerEndpoint {
+			peerEndpoint := net.JoinHostPort(remote, strconv.Itoa(listenPort))
 			wgCmd = exec.Command("wg", "set", ifName,
 				"listen-port", strconv.Itoa(listenPort),
 				"private-key", privFile,
@@ -323,8 +324,9 @@ func (c *Carrier) setupLinuxTunnel() error {
 			"peer", peerPub,
 			"allowed-ips", allowedIPs,
 		}
-		if c.cfg.Role == config.RoleKharej && c.cfg.RemoteAddr != "" {
-			peerEndpoint := net.JoinHostPort(c.cfg.RemoteAddr, strconv.Itoa(listenPort))
+		hasPeerEndpoint := remote != "" && remote != "127.0.0.1" && remote != "0.0.0.0" && remote != "any" && remote != "localhost"
+		if hasPeerEndpoint {
+			peerEndpoint := net.JoinHostPort(remote, strconv.Itoa(listenPort))
 			args = append(args, "endpoint", peerEndpoint, "persistent-keepalive", "25")
 		}
 

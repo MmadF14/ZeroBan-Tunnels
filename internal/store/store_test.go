@@ -335,6 +335,59 @@ func TestSoakResultsCRUD(t *testing.T) {
 	}
 }
 
+func TestRecordTunnelInterfaceSample_PersistsAcrossRestarts(t *testing.T) {
+	ctx := context.Background()
+	s := openTest(t)
+	tun := newTunnel("persist")
+	if err := s.CreateTunnel(ctx, tun); err != nil {
+		t.Fatal(err)
+	}
+
+	// Sample 1: ifindex 12 starts accumulating traffic
+	rx, tx, err := s.RecordTunnelInterfaceSample(ctx, tun.ID, 12, 1000, 2000)
+	if err != nil || rx != 1000 || tx != 2000 {
+		t.Fatalf("sample 1 = (%d, %d, %v); want (1000, 2000, nil)", rx, tx, err)
+	}
+
+	// Sample 2: same ifindex 12 grows to 3500 / 5000
+	rx, tx, err = s.RecordTunnelInterfaceSample(ctx, tun.ID, 12, 3500, 5000)
+	if err != nil || rx != 3500 || tx != 5000 {
+		t.Fatalf("sample 2 = (%d, %d, %v); want (3500, 5000, nil)", rx, tx, err)
+	}
+
+	// Sample 3: tunnel restarts! Kernel assigns new ifindex 19 starting at 0/0 -> cumulative stays 3500 / 5000
+	rx, tx, err = s.RecordTunnelInterfaceSample(ctx, tun.ID, 19, 0, 0)
+	if err != nil || rx != 3500 || tx != 5000 {
+		t.Fatalf("sample 3 after restart = (%d, %d, %v); want (3500, 5000, nil)", rx, tx, err)
+	}
+
+	// Sample 4: new interface transfers 500 / 1200 -> cumulative becomes 4000 / 6200
+	rx, tx, err = s.RecordTunnelInterfaceSample(ctx, tun.ID, 19, 500, 1200)
+	if err != nil || rx != 4000 || tx != 6200 {
+		t.Fatalf("sample 4 = (%d, %d, %v); want (4000, 6200, nil)", rx, tx, err)
+	}
+
+	// Sample 5: OS reboot happens to reuse same ifindex 19 but counters dropped to 100 / 300 -> adds 100 / 300
+	rx, tx, err = s.RecordTunnelInterfaceSample(ctx, tun.ID, 19, 100, 300)
+	if err != nil || rx != 4100 || tx != 6500 {
+		t.Fatalf("sample 5 after reboot = (%d, %d, %v); want (4100, 6500, nil)", rx, tx, err)
+	}
+
+	// Updating tunnel config must preserve cumulative rx_bytes/tx_bytes!
+	got, err := s.GetTunnel(ctx, tun.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got.MTU = 1360
+	if err := s.UpdateTunnel(ctx, &got); err != nil {
+		t.Fatal(err)
+	}
+	afterUpdate, err := s.GetTunnel(ctx, tun.ID)
+	if err != nil || afterUpdate.RxBytes != 4100 || afterUpdate.TxBytes != 6500 {
+		t.Fatalf("after UpdateTunnel = (%d, %d, %v); want (4100, 6500, nil)", afterUpdate.RxBytes, afterUpdate.TxBytes, err)
+	}
+}
+
 // errAny matches any non-nil error in runSteps.
 var errAny = errors.New("any error")
 

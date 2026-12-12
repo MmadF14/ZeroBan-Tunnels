@@ -48,9 +48,12 @@ type ServerConfig struct {
 	Broadcaster *logging.Broadcaster
 	PathPrefix  string
 	ListenAddr  string
-	TLSCertFile string
-	TLSKeyFile  string
-	Logger      *slog.Logger
+	TLSCertFile  string
+	TLSKeyFile   string
+	ACMEDomain   string
+	ACMEEmail    string
+	ACMECacheDir string
+	Logger       *slog.Logger
 	SessionTTL  time.Duration
 }
 
@@ -72,6 +75,7 @@ type Server struct {
 	logger            *slog.Logger
 	router            chi.Router
 	httpServer        *http.Server
+	acmeHTTPServer    *http.Server
 	listener          net.Listener
 	udpListener       net.PacketConn
 	autoRestartMgr    *agent.AutoRestartManager
@@ -121,20 +125,32 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 	}
 	logger = slog.New(broadcaster.Wrap(logger.Handler()))
 
+	sessionTTL := cfg.SessionTTL
+	if sessionTTL <= 0 {
+		if ttlStr, err := cfg.Store.GetSetting(context.Background(), "session_ttl_hours"); err == nil && ttlStr != "" {
+			if hrs, pErr := strconv.Atoi(strings.TrimSpace(ttlStr)); pErr == nil && hrs >= 1 && hrs <= 8760 {
+				sessionTTL = time.Duration(hrs) * time.Hour
+			}
+		}
+	}
+
 	s := &Server{
-		cfg:         cfg,
-		store:       cfg.Store,
-		fwdMgr:      cfg.FwdMgr,
-		soakRunner:  soakRunner,
-		alertMgr:    alertMgr,
-		prober:      health.NewSystemProber(),
-		broadcaster: broadcaster,
-		sessionMgr:  NewSessionManager(cfg.SessionTTL),
-		limiter:     NewLoginRateLimiter(DefaultMaxLoginAttempts, DefaultLockoutDuration),
+		cfg:             cfg,
+		store:           cfg.Store,
+		fwdMgr:          cfg.FwdMgr,
+		soakRunner:      soakRunner,
+		alertMgr:        alertMgr,
+		prober:          health.NewSystemProber(),
+		broadcaster:     broadcaster,
+		sessionMgr:      NewSessionManager(sessionTTL),
+		limiter:         NewLoginRateLimiter(DefaultMaxLoginAttempts, DefaultLockoutDuration),
 		pending2FA:      make(map[string]*pending2FAChallenge),
 		benchmarkTokens: make(map[string]time.Time),
 		logger:          logger.With(slog.String("subsystem", "panel")),
 		autoRestartMgr:  agent.NewAutoRestartManager(cfg.Store, nil, logger),
+	}
+	if s.autoRestartMgr != nil {
+		s.autoRestartMgr.OnBeforeRestart = s.sampleTunnelTraffic
 	}
 
 	s.setupRoutes()
@@ -149,6 +165,7 @@ func (s *Server) setupRoutes() {
 
 	static := StaticHandler()
 
+	prefix := strings.TrimRight(s.cfg.PathPrefix, "/")
 	mountAPI := func(sub chi.Router) {
 		// Public auth & benchmark probe routes
 		sub.Post("/api/auth/login", s.handleLogin)
@@ -156,6 +173,7 @@ func (s *Server) setupRoutes() {
 		sub.Post("/api/auth/2fa/resend", s.handleResend2FA)
 		sub.Post("/api/benchmark/probe", s.handleBenchmarkProbe)
 		sub.Post("/api/benchmark/report", s.handleSaveBenchmarkReport)
+		sub.Get("/metrics", s.handleMetrics)
 
 		// Protected API routes
 		sub.Group(func(pr chi.Router) {
@@ -174,6 +192,8 @@ func (s *Server) setupRoutes() {
 			pr.Post("/api/tunnels/{id}/restart", s.handleRestartTunnel)
 			pr.Get("/api/tunnels/{id}/pair", s.handleGetTunnelPairLink)
 			pr.Get("/api/tunnels/{id}/amneziawg-config", s.handleGetAmneziaWGConfig)
+			pr.Get("/api/tunnels/{id}/metrics", s.handleGetTunnelMetrics)
+			pr.Post("/api/tunnels/{id}/sync", s.handleSyncTunnelConfig)
 
 			// Forwards
 			pr.Get("/api/forwards", s.handleListForwards)
@@ -228,10 +248,15 @@ func (s *Server) setupRoutes() {
 		})
 
 		// Serve embedded UI assets and SPA routes
-		sub.Get("/*", static.ServeHTTP)
+		sub.Get("/*", func(w http.ResponseWriter, r *http.Request) {
+			if prefix != "" && prefix != "/" && r.URL.Path == prefix {
+				http.Redirect(w, r, prefix+"/", http.StatusMovedPermanently)
+				return
+			}
+			static.ServeHTTP(w, r)
+		})
 	}
 
-	prefix := strings.TrimRight(s.cfg.PathPrefix, "/")
 	if prefix != "" && prefix != "/" {
 		r.Get(prefix, func(w http.ResponseWriter, r *http.Request) {
 			http.Redirect(w, r, prefix+"/", http.StatusMovedPermanently)
@@ -295,9 +320,24 @@ func (s *Server) Start() error {
 		IdleTimeout:  120 * time.Second,
 	}
 
+	useACME := false
+	if strings.TrimSpace(s.cfg.ACMEDomain) != "" {
+		mgr, acmeErr := newACMEManager(s.cfg.ACMEDomain, s.cfg.ACMEEmail, s.cfg.ACMECacheDir)
+		if acmeErr != nil {
+			s.logger.Warn("acme initialization failed, falling back to configured cert", slog.String("err", acmeErr.Error()))
+		} else {
+			s.httpServer.TLSConfig = buildACMETLSConfig(mgr)
+			s.acmeHTTPServer = startACMEHTTPChallenge(mgr, s.logger)
+			useACME = true
+			s.logger.Info("panel ACME auto-TLS enabled", slog.String("domain", s.cfg.ACMEDomain))
+		}
+	}
+
 	go func() {
 		var err error
-		if s.cfg.TLSCertFile != "" && s.cfg.TLSKeyFile != "" {
+		if useACME {
+			err = s.httpServer.ServeTLS(ln, "", "")
+		} else if s.cfg.TLSCertFile != "" && s.cfg.TLSKeyFile != "" {
 			err = s.httpServer.ServeTLS(ln, s.cfg.TLSCertFile, s.cfg.TLSKeyFile)
 		} else {
 			err = s.httpServer.Serve(ln)
@@ -314,9 +354,83 @@ func (s *Server) Start() error {
 			_ = s.autoRestartMgr.Run(stopCtx)
 		}()
 	}
+	go s.trafficSyncLoop(stopCtx)
 
 	s.logger.Info("panel server listening", slog.String("addr", ln.Addr().String()))
 	return nil
+}
+
+func (s *Server) sampleTunnelTraffic(ctx context.Context, tun *config.Tunnel) {
+	if tun == nil || tun.ID <= 0 || tun.Name == "" {
+		return
+	}
+	rx, tx, ifindex, err := ReadInterfaceStats("zb-" + tun.Name)
+	if err != nil {
+		return
+	}
+	if totalRx, totalTx, recErr := s.store.RecordTunnelInterfaceSample(ctx, tun.ID, ifindex, rx, tx); recErr == nil {
+		tun.RxBytes = totalRx
+		tun.TxBytes = totalTx
+	} else if rx > tun.RxBytes || tx > tun.TxBytes {
+		if rx > tun.RxBytes {
+			tun.RxBytes = rx
+		}
+		if tx > tun.TxBytes {
+			tun.TxBytes = tx
+		}
+	}
+}
+
+func (s *Server) syncAllTunnelTraffic(ctx context.Context) {
+	tunnels, err := s.store.ListTunnels(ctx)
+	if err != nil {
+		return
+	}
+	for i := range tunnels {
+		s.sampleTunnelTraffic(ctx, &tunnels[i])
+	}
+}
+
+func (s *Server) trafficSyncLoop(ctx context.Context) {
+	s.syncAllTunnelTraffic(ctx)
+	ticker := time.NewTicker(10 * time.Second)
+	defer ticker.Stop()
+	tickCount := 0
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			s.syncAllTunnelTraffic(ctx)
+			tickCount++
+			if tickCount%6 == 0 {
+				s.recordHistoricalMetrics(ctx)
+			}
+			if tickCount%360 == 0 {
+				_ = s.store.PruneOldMetrics(ctx, time.Now().Add(-7*24*time.Hour))
+			}
+		}
+	}
+}
+
+func (s *Server) recordHistoricalMetrics(ctx context.Context) {
+	tunnels, err := s.store.ListTunnels(ctx)
+	if err != nil {
+		return
+	}
+	now := time.Now().UTC()
+	for _, t := range tunnels {
+		if !t.Enabled {
+			continue
+		}
+		_ = s.store.RecordMetric(ctx, &config.MetricPoint{
+			TunnelID: t.ID,
+			At:       now,
+			RxBytes:  t.RxBytes,
+			TxBytes:  t.TxBytes,
+			Up:       t.Enabled,
+		})
+	}
 }
 
 // Addr returns the bound listener address.
@@ -338,6 +452,8 @@ func (s *Server) Stop(ctx context.Context) error {
 		return nil
 	}
 	s.running = false
+	stopACMEHTTPChallenge(ctx, s.acmeHTTPServer)
+	s.acmeHTTPServer = nil
 	if s.cancel != nil {
 		s.cancel()
 	}
@@ -544,7 +660,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	if cookiePath == "" {
 		cookiePath = "/"
 	}
-	SetSessionCookie(w, session.Token, s.sessionMgr.ttl, r.TLS != nil, cookiePath)
+	SetSessionCookie(w, session.Token, s.sessionMgr.TTL(), r.TLS != nil, cookiePath)
 	s.writeJSON(w, http.StatusOK, LoginResponse{
 		Requires2FA: false,
 		Token:       session.Token,
@@ -623,7 +739,7 @@ func (s *Server) handleVerify2FA(w http.ResponseWriter, r *http.Request) {
 	if cookiePath == "" {
 		cookiePath = "/"
 	}
-	SetSessionCookie(w, session.Token, s.sessionMgr.ttl, r.TLS != nil, cookiePath)
+	SetSessionCookie(w, session.Token, s.sessionMgr.TTL(), r.TLS != nil, cookiePath)
 	s.writeJSON(w, http.StatusOK, LoginResponse{
 		Requires2FA: false,
 		Token:       session.Token,
@@ -717,10 +833,7 @@ func (s *Server) handleListTunnels(w http.ResponseWriter, r *http.Request) {
 		tunnels = make([]config.Tunnel, 0)
 	}
 	for i := range tunnels {
-		if rx, tx, err := ReadInterfaceStats("zb-" + tunnels[i].Name); err == nil && (rx > 0 || tx > 0) {
-			tunnels[i].RxBytes = rx
-			tunnels[i].TxBytes = tx
-		}
+		s.sampleTunnelTraffic(r.Context(), &tunnels[i])
 	}
 	s.writeJSON(w, http.StatusOK, tunnels)
 }
@@ -737,10 +850,7 @@ func (s *Server) handleGetTunnel(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, http.StatusNotFound, "tunnel not found")
 		return
 	}
-	if rx, tx, err := ReadInterfaceStats("zb-" + tun.Name); err == nil && (rx > 0 || tx > 0) {
-		tun.RxBytes = rx
-		tun.TxBytes = tx
-	}
+	s.sampleTunnelTraffic(r.Context(), &tun)
 	s.writeJSON(w, http.StatusOK, tun)
 }
 
@@ -952,6 +1062,56 @@ func (s *Server) handleUpdateTunnel(w http.ResponseWriter, r *http.Request) {
 			existing.BackupMethod = in.BackupMethod
 		}
 	}
+	if in.DecoyAddr != "" {
+		existing.DecoyAddr = strings.TrimSpace(in.DecoyAddr)
+	}
+	if in.FECEnabled != nil {
+		existing.FECEnabled = *in.FECEnabled
+	} else if existing.Method == config.MethodRUDPFEC || existing.Method == config.MethodKCPFEC {
+		existing.FECEnabled = true
+	}
+	if in.FECData > 0 {
+		existing.FECData = in.FECData
+	}
+	if in.FECParity > 0 {
+		existing.FECParity = in.FECParity
+	}
+	if in.FECTimeoutMS > 0 {
+		existing.FECTimeoutMS = in.FECTimeoutMS
+	}
+	if in.FECAdaptive != nil {
+		existing.FECAdaptive = *in.FECAdaptive
+	}
+	if in.EntropyMode != "" {
+		existing.EntropyMode = strings.TrimSpace(in.EntropyMode)
+	}
+	if in.AWGJc > 0 {
+		existing.AWGJc = in.AWGJc
+	}
+	if in.AWGJmin > 0 {
+		existing.AWGJmin = in.AWGJmin
+	}
+	if in.AWGJmax > 0 {
+		existing.AWGJmax = in.AWGJmax
+	}
+	if in.AWGS1 > 0 {
+		existing.AWGS1 = in.AWGS1
+	}
+	if in.AWGS2 > 0 {
+		existing.AWGS2 = in.AWGS2
+	}
+	if in.AWGH1 > 0 {
+		existing.AWGH1 = in.AWGH1
+	}
+	if in.AWGH2 > 0 {
+		existing.AWGH2 = in.AWGH2
+	}
+	if in.AWGH3 > 0 {
+		existing.AWGH3 = in.AWGH3
+	}
+	if in.AWGH4 > 0 {
+		existing.AWGH4 = in.AWGH4
+	}
 
 	if err := existing.Validate(); err != nil {
 		s.writeError(w, http.StatusBadRequest, err.Error())
@@ -991,6 +1151,9 @@ func (s *Server) handleUpdateTunnel(w http.ResponseWriter, r *http.Request) {
 		}
 		_ = s.applyTunnelForwards(ctx, existing.ID)
 	}
+
+	// Snapshot latest interface bytes before restarting/stopping the engine
+	s.sampleTunnelTraffic(ctx, &existing)
 
 	// Immediately reconcile systemd service state
 	unitName := fmt.Sprintf("zeroban-engine@%s.service", existing.Name)
@@ -1059,6 +1222,9 @@ func (s *Server) handleRestartTunnel(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, http.StatusNotFound, "tunnel not found")
 		return
 	}
+
+	// Snapshot cumulative traffic right before systemd recreates zb-<name>
+	s.sampleTunnelTraffic(r.Context(), &tun)
 
 	unitName := fmt.Sprintf("zeroban-engine@%s.service", tun.Name)
 	_, _ = sysutil.Run(r.Context(), 5*time.Second, "systemctl", "restart", unitName)
@@ -1664,6 +1830,13 @@ func (s *Server) handleGetSettings(w http.ResponseWriter, r *http.Request) {
 	if _, ok := settings["password_hash"]; ok {
 		settings["password_hash"] = "***"
 	}
+	if _, ok := settings["session_ttl_hours"]; !ok || settings["session_ttl_hours"] == "" {
+		hrs := int(s.sessionMgr.TTL().Hours())
+		if hrs <= 0 {
+			hrs = 24
+		}
+		settings["session_ttl_hours"] = strconv.Itoa(hrs)
+	}
 	s.writeJSON(w, http.StatusOK, settings)
 }
 
@@ -1680,6 +1853,29 @@ func (s *Server) handleUpdateSetting(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.Key == "password_hash" {
 		s.writeError(w, http.StatusBadRequest, "use /api/settings/password to update password")
+		return
+	}
+	if req.Key == "session_ttl_hours" {
+		hrs, err := strconv.Atoi(strings.TrimSpace(req.Value))
+		if err != nil || hrs < 1 || hrs > 8760 {
+			s.writeError(w, http.StatusBadRequest, "session_ttl_hours must be between 1 and 8760 hours")
+			return
+		}
+		req.Value = strconv.Itoa(hrs)
+		newTTL := time.Duration(hrs) * time.Hour
+		if err := s.store.SetSetting(r.Context(), req.Key, req.Value); err != nil {
+			s.writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		s.sessionMgr.SetTTL(newTTL)
+		if session, ok := r.Context().Value(sessionContextKey).(*Session); ok && session != nil {
+			cookiePath := s.cfg.PathPrefix
+			if cookiePath == "" {
+				cookiePath = "/"
+			}
+			SetSessionCookie(w, session.Token, newTTL, r.TLS != nil, cookiePath)
+		}
+		s.writeJSON(w, http.StatusOK, map[string]string{"message": "setting updated"})
 		return
 	}
 	if req.Key == "telegram_2fa_enabled" && (req.Value == "true" || req.Value == "1") {

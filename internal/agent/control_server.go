@@ -48,9 +48,10 @@ type ControlServer struct {
 	cfg      ControlServerConfig
 	listener net.Listener
 	server   *http.Server
-	counters CountersProvider
-	banCheck BanChecker
-	logger   *slog.Logger
+	counters   CountersProvider
+	banCheck   BanChecker
+	configSync ConfigSyncer
+	logger     *slog.Logger
 	mu       sync.Mutex
 	running  bool
 }
@@ -73,6 +74,8 @@ func NewControlServer(cfg ControlServerConfig, counters CountersProvider, banChe
 	mux.HandleFunc("/v1/counters", s.authMiddleware(s.handleCounters))
 	mux.HandleFunc("/v1/ban-check", s.authMiddleware(s.handleBanCheck))
 	mux.HandleFunc("/v1/alert-relay", s.authMiddleware(s.handleAlertRelay))
+	mux.HandleFunc("/v1/config-sync", s.authMiddleware(s.handleConfigSync))
+	mux.HandleFunc("/v1/config-sync/commit", s.authMiddleware(s.handleConfigSyncCommit))
 
 	s.server = &http.Server{
 		Handler:      mux,
@@ -344,4 +347,73 @@ func (s *ControlServer) handleAlertRelay(w http.ResponseWriter, r *http.Request,
 	s.logger.Info("relayed telegram alert successfully", slog.String("chat_id", req.ChatID))
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(AlertRelayResponse{Success: true})
+}
+
+// SetConfigSyncer attaches a ConfigSyncer to handle safe remote config sync requests.
+func (s *ControlServer) SetConfigSyncer(cs ConfigSyncer) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.configSync = cs
+}
+
+func (s *ControlServer) handleConfigSync(w http.ResponseWriter, r *http.Request, body []byte) {
+	if r.Method != http.MethodPost {
+		http.Error(w, `{"error":"method not allowed"}`, http.StatusMethodNotAllowed)
+		return
+	}
+	s.mu.Lock()
+	syncer := s.configSync
+	s.mu.Unlock()
+	if syncer == nil {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusNotImplemented)
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": "config sync not enabled on peer"})
+		return
+	}
+	var req ConfigSyncRequest
+	if err := json.Unmarshal(body, &req); err != nil {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": "invalid json"})
+		return
+	}
+	resp, err := syncer.StageSync(r.Context(), s.cfg.TunnelName, req)
+	w.Header().Set("Content-Type", "application/json")
+	if err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		_ = json.NewEncoder(w).Encode(ConfigSyncResponse{Accepted: false, TxID: req.TxID, Error: err.Error()})
+		return
+	}
+	_ = json.NewEncoder(w).Encode(resp)
+}
+
+func (s *ControlServer) handleConfigSyncCommit(w http.ResponseWriter, r *http.Request, body []byte) {
+	if r.Method != http.MethodPost {
+		http.Error(w, `{"error":"method not allowed"}`, http.StatusMethodNotAllowed)
+		return
+	}
+	s.mu.Lock()
+	syncer := s.configSync
+	s.mu.Unlock()
+	if syncer == nil {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusNotImplemented)
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": "config sync not enabled on peer"})
+		return
+	}
+	var req ConfigCommitRequest
+	if err := json.Unmarshal(body, &req); err != nil || req.TxID == "" {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": "valid tx_id required"})
+		return
+	}
+	if err := syncer.CommitSync(r.Context(), s.cfg.TunnelName, req.TxID); err != nil {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusConflict)
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{"committed": true, "tx_id": req.TxID})
 }

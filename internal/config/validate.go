@@ -5,7 +5,27 @@ import (
 	"fmt"
 	"net/netip"
 	"regexp"
+	"strings"
 )
+
+// NormalizeHost strips optional brackets around IPv6 literals (e.g. "[2001:db8::1]" -> "2001:db8::1")
+// and trims surrounding whitespace so net.JoinHostPort works cleanly for IPv4, IPv6, and hostnames.
+func NormalizeHost(addr string) string {
+	s := strings.TrimSpace(addr)
+	if strings.HasPrefix(s, "[") && strings.HasSuffix(s, "]") {
+		inner := s[1 : len(s)-1]
+		if _, err := netip.ParseAddr(inner); err == nil {
+			return inner
+		}
+	}
+	return s
+}
+
+// IsIPv6Addr reports whether addr (with or without brackets) parses as an IPv6 address.
+func IsIPv6Addr(addr string) bool {
+	ip, err := netip.ParseAddr(NormalizeHost(addr))
+	return err == nil && ip.Is6()
+}
 
 // ErrInvalid wraps every validation failure.
 var ErrInvalid = errors.New("invalid config")
@@ -38,6 +58,13 @@ func ValidMethod(m Method) bool {
 
 // Validate checks a tunnel before it is stored.
 func (t *Tunnel) Validate() error {
+	t.IranAddr = NormalizeHost(t.IranAddr)
+	if t.ActiveAddr != "" {
+		t.ActiveAddr = NormalizeHost(t.ActiveAddr)
+	}
+	for i, sp := range t.SpareAddrs {
+		t.SpareAddrs[i] = NormalizeHost(sp)
+	}
 	switch {
 	case !tunnelNameRe.MatchString(t.Name):
 		return invalid("tunnel name %q: use 1-12 chars a-z, 0-9, '-'", t.Name)
