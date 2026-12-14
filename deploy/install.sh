@@ -254,10 +254,30 @@ generate_credentials() {
 }
 
 start_service() {
-	if ! run systemctl enable --now zeroban.service; then
-		warn "zeroban.service failed to start; see: journalctl -u zeroban.service"
+	local fresh="${1:-0}"
+	if [ "$fresh" = 1 ]; then
+		if ! run systemctl enable --now zeroban.service; then
+			warn "zeroban.service failed to start; see: journalctl -u zeroban.service"
+			return 1
+		fi
+		return 0
+	fi
+
+	run systemctl enable zeroban.service
+	if ! run systemctl restart zeroban.service; then
+		warn "zeroban.service failed to restart; see: journalctl -u zeroban.service"
 		return 1
 	fi
+
+	if [ "$DRY_RUN" = 1 ]; then
+		log "would restart active zeroban-engine@*.service units"
+		return 0
+	fi
+	local unit
+	for unit in $(systemctl list-units --type=service --state=active --no-legend 'zeroban-engine@*.service' 2>/dev/null | awk '{print $1}'); do
+		log "restarting $unit"
+		systemctl restart "$unit" || warn "failed to restart $unit"
+	done
 }
 
 print_credentials() {
@@ -306,7 +326,7 @@ main() {
 	fi
 
 	local started=0
-	start_service || started=1
+	start_service "$fresh" || started=1
 	if [ "$fresh" = 1 ]; then
 		print_credentials
 	fi
