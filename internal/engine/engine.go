@@ -30,7 +30,7 @@ type TUN interface {
 
 // Config holds settings for an Engine instance.
 type Config struct {
-	TunnelName     string
+	TunnelName      string
 	RateLimitWindow time.Duration
 }
 
@@ -69,12 +69,12 @@ func New(cfg Config, tun TUN, c carrier.Carrier, log *slog.Logger) (*Engine, err
 
 	tunnelLog := log.With(logging.KeyTunnel, cfg.TunnelName)
 	return &Engine{
-		cfg:      cfg,
-		tun:      tun,
-		carrier:  c,
-		log:      tunnelLog,
-		rl:       logging.NewRateLimited(tunnelLog, window),
-		done:     make(chan struct{}),
+		cfg:     cfg,
+		tun:     tun,
+		carrier: c,
+		log:     tunnelLog,
+		rl:      logging.NewRateLimited(tunnelLog, window),
+		done:    make(chan struct{}),
 	}, nil
 }
 

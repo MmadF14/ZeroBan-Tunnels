@@ -64,7 +64,7 @@ func NewProfile(name string, secret []byte) (Profile, error) {
 // plainProfile produces completely random-looking 4-byte headers per packet.
 type plainProfile struct{}
 
-func (p *plainProfile) Name() string     { return ProfilePlain }
+func (p *plainProfile) Name() string    { return ProfilePlain }
 func (p *plainProfile) HeaderSize() int { return 4 }
 
 func (p *plainProfile) BuildHeader(dst []byte) ([]byte, error) {
@@ -91,7 +91,7 @@ type quicProfile struct {
 	dcid [8]byte
 }
 
-func (q *quicProfile) Name() string     { return ProfileQUIC }
+func (q *quicProfile) Name() string    { return ProfileQUIC }
 func (q *quicProfile) HeaderSize() int { return 9 }
 
 func (q *quicProfile) BuildHeader(dst []byte) ([]byte, error) {
@@ -123,7 +123,7 @@ func (q *quicProfile) ValidateHeader(hdr []byte) error {
 // Bytes 11..12: Length (2 bytes)
 type dtlsProfile struct{}
 
-func (d *dtlsProfile) Name() string     { return ProfileDTLS }
+func (d *dtlsProfile) Name() string    { return ProfileDTLS }
 func (d *dtlsProfile) HeaderSize() int { return 13 }
 
 func (d *dtlsProfile) BuildHeader(dst []byte) ([]byte, error) {
@@ -154,7 +154,7 @@ func (d *dtlsProfile) ValidateHeader(hdr []byte) error {
 // Bytes 6..11: Answer, authority, additional RRs (0)
 type dnsProfile struct{}
 
-func (p *dnsProfile) Name() string     { return ProfileDNS }
+func (p *dnsProfile) Name() string    { return ProfileDNS }
 func (p *dnsProfile) HeaderSize() int { return 12 }
 
 func (p *dnsProfile) BuildHeader(dst []byte) ([]byte, error) {
@@ -181,7 +181,7 @@ func (p *dnsProfile) ValidateHeader(hdr []byte) error {
 // packetEntropyProfile injects high-entropy pseudorandom 8-byte headers to defeat ML-based traffic classification.
 type packetEntropyProfile struct{}
 
-func (p *packetEntropyProfile) Name() string     { return ProfilePacketEntropy }
+func (p *packetEntropyProfile) Name() string    { return ProfilePacketEntropy }
 func (p *packetEntropyProfile) HeaderSize() int { return 8 }
 
 func (p *packetEntropyProfile) BuildHeader(dst []byte) ([]byte, error) {
@@ -202,7 +202,7 @@ func (p *packetEntropyProfile) ValidateHeader(hdr []byte) error {
 // gamingProfile uses an ultra-compact 4-byte high-entropy header optimized for zero latency and low overhead.
 type gamingProfile struct{}
 
-func (g *gamingProfile) Name() string     { return ProfileGaming }
+func (g *gamingProfile) Name() string    { return ProfileGaming }
 func (g *gamingProfile) HeaderSize() int { return 4 }
 
 func (g *gamingProfile) BuildHeader(dst []byte) ([]byte, error) {

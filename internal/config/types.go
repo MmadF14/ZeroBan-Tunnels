@@ -106,16 +106,16 @@ type Tunnel struct {
 	SpareAddrs   []string  `json:"spare_addrs,omitempty"`
 	ActiveMode   string    `json:"active_mode,omitempty"` // "primary" or "backup"
 	ActiveAddr   string    `json:"active_addr,omitempty"`
-	DecoyAddr    string    `json:"decoy_addr,omitempty"` // Camouflage target address, e.g. "127.0.0.1:80" or empty for embedded portal
-	AWGJc        int       `json:"awg_jc,omitempty"`     // AmneziaWG junk packet count (0 = auto-derived)
-	AWGJmin      int       `json:"awg_jmin,omitempty"`   // AmneziaWG junk packet min size
-	AWGJmax      int       `json:"awg_jmax,omitempty"`   // AmneziaWG junk packet max size
-	AWGS1        int       `json:"awg_s1,omitempty"`     // AmneziaWG init packet padding
-	AWGS2        int       `json:"awg_s2,omitempty"`     // AmneziaWG response packet padding
-	AWGH1        uint32    `json:"awg_h1,omitempty"`     // AmneziaWG init magic header
-	AWGH2        uint32    `json:"awg_h2,omitempty"`     // AmneziaWG response magic header
-	AWGH3        uint32    `json:"awg_h3,omitempty"`     // AmneziaWG cookie/underload magic header
-	AWGH4        uint32    `json:"awg_h4,omitempty"`     // AmneziaWG transport data magic header
+	DecoyAddr    string    `json:"decoy_addr,omitempty"`     // Camouflage target address, e.g. "127.0.0.1:80" or empty for embedded portal
+	AWGJc        int       `json:"awg_jc,omitempty"`         // AmneziaWG junk packet count (0 = auto-derived)
+	AWGJmin      int       `json:"awg_jmin,omitempty"`       // AmneziaWG junk packet min size
+	AWGJmax      int       `json:"awg_jmax,omitempty"`       // AmneziaWG junk packet max size
+	AWGS1        int       `json:"awg_s1,omitempty"`         // AmneziaWG init packet padding
+	AWGS2        int       `json:"awg_s2,omitempty"`         // AmneziaWG response packet padding
+	AWGH1        uint32    `json:"awg_h1,omitempty"`         // AmneziaWG init magic header
+	AWGH2        uint32    `json:"awg_h2,omitempty"`         // AmneziaWG response magic header
+	AWGH3        uint32    `json:"awg_h3,omitempty"`         // AmneziaWG cookie/underload magic header
+	AWGH4        uint32    `json:"awg_h4,omitempty"`         // AmneziaWG transport data magic header
 	FECEnabled   bool      `json:"fec_enabled,omitempty"`    // Reed-Solomon Forward Error Correction
 	FECData      int       `json:"fec_data,omitempty"`       // Data shards per group (default 10)
 	FECParity    int       `json:"fec_parity,omitempty"`     // Parity shards per group (default 3)

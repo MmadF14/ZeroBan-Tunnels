@@ -996,5 +996,3 @@ func TestGetAmneziaWGConfig(t *testing.T) {
 		t.Fatalf("downloaded config missing [Interface]: %s", dlRec.Body.String())
 	}
 }
-
-

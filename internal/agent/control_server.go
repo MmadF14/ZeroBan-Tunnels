@@ -45,15 +45,15 @@ type ControlServerConfig struct {
 
 // ControlServer hosts the authenticated mutual agent API.
 type ControlServer struct {
-	cfg      ControlServerConfig
-	listener net.Listener
-	server   *http.Server
+	cfg        ControlServerConfig
+	listener   net.Listener
+	server     *http.Server
 	counters   CountersProvider
 	banCheck   BanChecker
 	configSync ConfigSyncer
 	logger     *slog.Logger
-	mu       sync.Mutex
-	running  bool
+	mu         sync.Mutex
+	running    bool
 }
 
 // NewControlServer creates a new ControlServer.

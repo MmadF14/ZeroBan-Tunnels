@@ -536,4 +536,3 @@ func TestStreamRotation(t *testing.T) {
 		t.Errorf("kharej healthy count = %d, expected >= 2", kharej.pool.healthyCount())
 	}
 }
-

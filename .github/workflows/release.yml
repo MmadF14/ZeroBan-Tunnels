@@ -1,0 +1,61 @@
+name: release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+env:
+  CGO_ENABLED: "0"
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+          cache-dependency-path: web/package-lock.json
+
+      - name: Go vet
+        run: go vet ./...
+
+      - name: Build binaries, offline bundles and SHA256SUMS
+        run: make dist VERSION="${{ github.ref_name }}"
+
+      - name: Verify checksums, static linking and installer dry-run
+        run: |
+          cd dist
+          sha256sum -c SHA256SUMS
+          for f in zeroban-linux-*; do
+            file "$f" | tee /dev/stderr | grep -q "statically linked"
+          done
+          ./zeroban-linux-amd64 version
+          cd ..
+          bash deploy/install.sh --dry-run --bundle "$(ls dist/zeroban-*-amd64.tar.gz)"
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          flags=()
+          case "$TAG" in *-*) flags+=(--prerelease) ;; esac
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" \
+              --title "ZeroBan-Tunnels $TAG" --generate-notes "${flags[@]}"
+          fi

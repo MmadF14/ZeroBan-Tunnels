@@ -26,17 +26,17 @@ import (
 
 // BenchmarkProtocolResult holds the result of a single protocol benchmark.
 type BenchmarkProtocolResult struct {
-	Method         string  `json:"method"`          // e.g. "tls-rev", "udp-aead", "ws-cdn", "ss-aead", "rathole-noise", "gre", "wireguard"
-	Direction      string  `json:"direction"`       // "direct" or "reverse"
-	Name           string  `json:"name"`            // Display name
-	Status         string  `json:"status"`          // "passed", "failed", "degraded", "blocked"
+	Method         string  `json:"method"`           // e.g. "tls-rev", "udp-aead", "ws-cdn", "ss-aead", "rathole-noise", "gre", "wireguard"
+	Direction      string  `json:"direction"`        // "direct" or "reverse"
+	Name           string  `json:"name"`             // Display name
+	Status         string  `json:"status"`           // "passed", "failed", "degraded", "blocked"
 	LatencyMS      float64 `json:"latency_ms"`       // average latency in milliseconds
 	JitterMS       float64 `json:"jitter_ms"`        // jitter in milliseconds
 	LossPercent    float64 `json:"loss_percent"`     // 0.0 - 100.0
 	SpeedMbps      float64 `json:"speed_mbps"`       // Throughput in Mbps
 	Grade          string  `json:"grade"`            // "A+", "A", "B", "C", "F"
 	Recommendation string  `json:"recommendation"`   // Persian recommendation text
-	Detail         string  `json:"detail,omitempty"`// Diagnostic message or missing prerequisite
+	Detail         string  `json:"detail,omitempty"` // Diagnostic message or missing prerequisite
 }
 
 // BenchmarkReport holds the full benchmark suite execution results.
@@ -1592,7 +1592,7 @@ func ProbeNoise(ctx context.Context, host string, port int) (float64, float64, b
 	avg := sum / float64(len(lats))
 	var jit float64
 	if len(lats) > 1 {
-		jit = math.Abs(lats[len(lats)-1] - lats[0]) / float64(len(lats)-1)
+		jit = math.Abs(lats[len(lats)-1]-lats[0]) / float64(len(lats)-1)
 	}
 
 	return avg, jit, true, "هندشیک امن Noise Protocol Framework (Curve25519 + ChaCha20-Poly1305) تایید شد"
@@ -1773,7 +1773,7 @@ func ProbeMultiTCP(ctx context.Context, host string, port int) (float64, float64
 
 	var jit float64
 	if len(lats) > 1 {
-		jit = math.Abs(lats[len(lats)-1] - lats[0]) / float64(len(lats)-1)
+		jit = math.Abs(lats[len(lats)-1]-lats[0]) / float64(len(lats)-1)
 	}
 	return avg, jit, true
 }

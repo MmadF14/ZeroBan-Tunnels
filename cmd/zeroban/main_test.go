@@ -136,4 +136,3 @@ func TestRunBackupAndRestoreCLI(t *testing.T) {
 		t.Errorf("restored db mismatch: %v, got %s", err, string(content))
 	}
 }
-

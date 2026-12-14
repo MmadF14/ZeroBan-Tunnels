@@ -38,11 +38,11 @@ type FailoverConfig struct {
 // FailoverManager monitors tunnel health and executes automatic failovers to backup
 // transport methods, ports, and spare Iran addresses, with deterministic hourly primary retries.
 type FailoverManager struct {
-	store   *store.Store
-	health  HealthProvider
-	units   UnitManager
-	cfg     FailoverConfig
-	logger  *slog.Logger
+	store  *store.Store
+	health HealthProvider
+	units  UnitManager
+	cfg    FailoverConfig
+	logger *slog.Logger
 
 	mu              sync.Mutex
 	downSince       map[int64]time.Time

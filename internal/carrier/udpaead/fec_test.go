@@ -200,7 +200,7 @@ func TestFECEncoderDecoder_PartialFlushAndVariableSizes(t *testing.T) {
 	dec := NewFECDecoder()
 
 	// Gaming scenario: 2 variable-length packets in a 5ms window (52B voice/input + 240B state update)
-	pkt0 := bytes.Repeat([]byte{0x45, 0x10, 0xaa, 0xbb}, 13) // 52 bytes
+	pkt0 := bytes.Repeat([]byte{0x45, 0x10, 0xaa, 0xbb}, 13)             // 52 bytes
 	pkt1 := bytes.Repeat([]byte{0x45, 0x00, 0xcc, 0xdd, 0xee, 0xff}, 40) // 240 bytes
 
 	dp0, pp0, err := enc.Input(pkt0)

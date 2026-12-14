@@ -114,7 +114,7 @@ func TestEngineLoopbackPump(t *testing.T) {
 
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	eng, err := New(Config{
-		TunnelName:     "zb-test",
+		TunnelName:      "zb-test",
 		RateLimitWindow: 1 * time.Second,
 	}, tun, lb, log)
 	if err != nil {
@@ -280,4 +280,3 @@ func TestEngineDropCounters(t *testing.T) {
 
 	cancel()
 }
-

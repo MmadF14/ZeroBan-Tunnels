@@ -41,33 +41,33 @@ const sessionContextKey contextKey = "session"
 
 // ServerConfig configures the Panel HTTP API server.
 type ServerConfig struct {
-	Store       *store.Store
-	FwdMgr      *forward.Manager
-	SoakRunner  *diag.SoakRunner
-	AlertMgr    *agent.AlertManager
-	Broadcaster *logging.Broadcaster
-	PathPrefix  string
-	ListenAddr  string
+	Store        *store.Store
+	FwdMgr       *forward.Manager
+	SoakRunner   *diag.SoakRunner
+	AlertMgr     *agent.AlertManager
+	Broadcaster  *logging.Broadcaster
+	PathPrefix   string
+	ListenAddr   string
 	TLSCertFile  string
 	TLSKeyFile   string
 	ACMEDomain   string
 	ACMEEmail    string
 	ACMECacheDir string
 	Logger       *slog.Logger
-	SessionTTL  time.Duration
+	SessionTTL   time.Duration
 }
 
 // Server is the web panel HTTP API server.
 type Server struct {
-	cfg          ServerConfig
-	store        *store.Store
-	fwdMgr       *forward.Manager
-	soakRunner   *diag.SoakRunner
-	alertMgr     *agent.AlertManager
-	prober       *health.SystemProber
-	broadcaster  *logging.Broadcaster
-	sessionMgr   *SessionManager
-	limiter      *LoginRateLimiter
+	cfg               ServerConfig
+	store             *store.Store
+	fwdMgr            *forward.Manager
+	soakRunner        *diag.SoakRunner
+	alertMgr          *agent.AlertManager
+	prober            *health.SystemProber
+	broadcaster       *logging.Broadcaster
+	sessionMgr        *SessionManager
+	limiter           *LoginRateLimiter
 	pending2FAMu      sync.Mutex
 	pending2FA        map[string]*pending2FAChallenge
 	benchmarkTokensMu sync.Mutex
@@ -2390,5 +2390,3 @@ func (s *Server) handleGetLatestBenchmarkReport(w http.ResponseWriter, r *http.R
 
 	s.writeJSON(w, http.StatusOK, rep)
 }
-
-

@@ -251,11 +251,11 @@ func runEngine(name string) error {
 		}
 		useTLS := t.SNI != "" || t.EffectiveMethod() == config.MethodNginxWSDecoy
 		c, err = wscdn.New(wscdn.Config{
-			TunnelName: t.Name,
-			Role:       t.Role,
-			IranAddr:   remoteAddr,
-			Port:       t.EffectivePort(),
-			Secret:     t.Secret,
+			TunnelName:  t.Name,
+			Role:        t.Role,
+			IranAddr:    remoteAddr,
+			Port:        t.EffectivePort(),
+			Secret:      t.Secret,
 			SNI:         t.SNI,
 			Profile:     profile,
 			UseTLS:      useTLS,

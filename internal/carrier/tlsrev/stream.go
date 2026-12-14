@@ -61,7 +61,7 @@ func newStream(id uint32, conn net.Conn, recvQueue chan<- []byte, onDead func(id
 	return s
 }
 
-func (s *Stream) ID() uint32    { return s.id }
+func (s *Stream) ID() uint32   { return s.id }
 func (s *Stream) IsDead() bool { return s.dead.Load() || s.closed.Load() }
 
 func (s *Stream) Start() {
