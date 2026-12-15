@@ -53,9 +53,15 @@ jobs:
         run: |
           flags=()
           case "$TAG" in *-*) flags+=(--prerelease) ;; esac
+          git tag -l --format='%(contents)' "$TAG" > /tmp/release-notes.md
+          if [ ! -s /tmp/release-notes.md ]; then
+            echo "ZeroBan-Tunnels $TAG" > /tmp/release-notes.md
+          fi
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" \
+              --title "ZeroBan-Tunnels $TAG" --notes-file /tmp/release-notes.md
             gh release upload "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --clobber
           else
             gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" \
-              --title "ZeroBan-Tunnels $TAG" --generate-notes "${flags[@]}"
+              --title "ZeroBan-Tunnels $TAG" --notes-file /tmp/release-notes.md "${flags[@]}"
           fi
