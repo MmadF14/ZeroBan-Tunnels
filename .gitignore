@@ -40,3 +40,8 @@ Thumbs.db
 *~
 .env
 .env.local
+
+# Internal agent / planning docs (kept local only)
+/CLAUDE.md
+/TASKS.md
+/SPEC.md
