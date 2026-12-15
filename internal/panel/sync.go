@@ -1,10 +1,12 @@
 package panel
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/netip"
@@ -119,4 +121,65 @@ func peerTunnelIP(subnet string, role config.Role) (netip.Addr, error) {
 		return base.Next().Next(), nil // .2 = kharej
 	}
 	return base.Next(), nil // .1 = iran
+}
+
+// stagePeerSync best-effort pushes updated transport parameters to the paired peer
+// BEFORE restarting the local engine. Returns a commit callback if staged on peer.
+func (s *Server) stagePeerSync(before, after *config.Tunnel) func() {
+	if before == nil || after == nil || !after.Enabled {
+		return nil
+	}
+	if before.Method == after.Method &&
+		before.Port == after.Port &&
+		before.MTU == after.MTU &&
+		before.SNI == after.SNI &&
+		before.Profile == after.Profile {
+		return nil
+	}
+	peerIP, err := peerTunnelIP(before.Subnet, before.Role)
+	if err != nil || len(before.Secret) != config.SecretSize {
+		return nil
+	}
+	b := make([]byte, 8)
+	_, _ = rand.Read(b)
+	txID := hex.EncodeToString(b)
+
+	peerAddr := net.JoinHostPort(peerIP.String(), strconv.Itoa(config.DefaultAgentPort))
+	client := agent.NewControlClient(peerAddr, before.Secret, 3*time.Second)
+
+	syncCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	resp, err := client.PushConfigSync(syncCtx, agent.ConfigSyncRequest{
+		TxID:        txID,
+		Method:      after.Method,
+		Port:        after.Port,
+		MTU:         after.MTU,
+		SNI:         after.SNI,
+		Profile:     after.Profile,
+		RollbackSec: 25,
+	})
+	if err != nil || resp == nil || !resp.Accepted {
+		s.logger.Debug("auto peer config sync skipped (peer unreachable)", slog.String("tunnel", after.Name))
+		return nil
+	}
+
+	s.logger.Info("auto-staged config sync on paired peer", slog.String("tunnel", after.Name), slog.String("tx", txID))
+	return func() {
+		go func() {
+			commitClient := agent.NewControlClient(peerAddr, after.Secret, 3*time.Second)
+			for i := 0; i < 8; i++ {
+				time.Sleep(2 * time.Second)
+				cCtx, cCancel := context.WithTimeout(context.Background(), 3*time.Second)
+				_, pErr := commitClient.Ping(cCtx)
+				if pErr == nil {
+					_ = commitClient.CommitConfigSync(cCtx, txID)
+					cCancel()
+					s.logger.Info("auto-committed config sync on paired peer", slog.String("tunnel", after.Name), slog.String("tx", txID))
+					return
+				}
+				cCancel()
+			}
+			s.logger.Warn("peer did not confirm after auto-sync; peer will auto-rollback", slog.String("tunnel", after.Name), slog.String("tx", txID))
+		}()
+	}
 }

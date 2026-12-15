@@ -708,12 +708,17 @@ func (c *Carrier) fecFlushLoop() {
 	}
 	ticker := time.NewTicker(tickInterval)
 	defer ticker.Stop()
+	lastAdapt := time.Now()
 
 	for {
 		select {
 		case <-c.closeChan:
 			return
 		case <-ticker.C:
+			if c.fecDecoder != nil && time.Since(lastAdapt) >= 2*time.Second {
+				c.fecEncoder.SetObservedLoss(c.fecDecoder.LossRate())
+				lastAdapt = time.Now()
+			}
 			remote := c.getRemoteAddr()
 			if remote == nil {
 				continue
@@ -733,13 +738,21 @@ func (c *Carrier) fecFlushLoop() {
 func (c *Carrier) calcDataPadding(payLen int) int {
 	overhead := c.profile.HeaderSize() + 8 + 3 + crypto.Overhead
 	if c.fecEncoder != nil {
-		overhead += 7 // Extra FEC frame fields
+		overhead += 10 // Extra FEC frame fields + 2B length header
 	}
-	maxPad := c.cfg.MTU - (payLen + overhead)
+	targetMTU := c.cfg.MTU
+	if targetMTU <= 0 || targetMTU > 1400 {
+		targetMTU = 1400
+	}
+	maxPad := targetMTU - (payLen + overhead)
 	if maxPad <= 0 {
 		return 0
 	}
-	return CalculateEntropyPadding(payLen+overhead, c.cfg.MTU, c.cfg.EntropyMode)
+	pad := CalculateEntropyPadding(payLen+overhead, targetMTU, c.cfg.EntropyMode)
+	if pad > maxPad {
+		return maxPad
+	}
+	return pad
 }
 
 // FECRecovered returns total number of packets reconstructed from packet loss.

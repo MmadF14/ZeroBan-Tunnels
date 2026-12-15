@@ -78,3 +78,35 @@ func TestPrometheusMetricsAuthAndOutput(t *testing.T) {
 		}
 	}
 }
+
+func TestAutoSubnetNoCollision(t *testing.T) {
+	ctx := context.Background()
+	st, err := store.Open(ctx, filepath.Join(t.TempDir(), "subnets.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+
+	// Create 3 tunnels with empty/duplicate subnet input -> must auto-allocate 10.88.1.0/30, 10.88.2.0/30, 10.88.3.0/30
+	wantSubnets := []string{"10.88.1.0/30", "10.88.2.0/30", "10.88.3.0/30"}
+	for i, want := range wantSubnets {
+		in := TunnelInput{
+			Name:     "tun" + string(rune('a'+i)),
+			Role:     config.RoleIran,
+			Method:   config.MethodWSCDN,
+			IranAddr: "198.51.100.1",
+			Port:     50000 + i,
+			Subnet:   "10.88.1.0/30", // Even if user leaves 10.88.1.0/30, must not collide!
+		}
+		tun, _, err := in.ToTunnel(ctx, st)
+		if err != nil {
+			t.Fatalf("ToTunnel %d: %v", i, err)
+		}
+		if tun.Subnet != want {
+			t.Fatalf("tunnel %d subnet = %s, want %s", i, tun.Subnet, want)
+		}
+		if err := st.CreateTunnel(ctx, tun); err != nil {
+			t.Fatalf("CreateTunnel %d: %v", i, err)
+		}
+	}
+}

@@ -235,7 +235,6 @@ func (s *Server) setupRoutes() {
 			pr.Post("/api/benchmark/token", s.handleCreateBenchmarkToken)
 			pr.Post("/api/benchmark/run", s.handleRunBenchmark)
 			pr.Get("/api/benchmark/latest", s.handleGetLatestBenchmarkReport)
-			pr.Post("/api/benchmark/report", s.handleSaveBenchmarkReport)
 
 			// Real-time Logs
 			pr.Get("/api/logs/stream", s.handleLogStream)
@@ -262,6 +261,7 @@ func (s *Server) setupRoutes() {
 			http.Redirect(w, r, prefix+"/", http.StatusMovedPermanently)
 		})
 		r.Post("/api/benchmark/probe", s.handleBenchmarkProbe)
+		r.Post("/api/benchmark/report", s.handleSaveBenchmarkReport)
 		r.Route(prefix, mountAPI)
 	} else {
 		mountAPI(r)
@@ -981,6 +981,7 @@ func (s *Server) handleUpdateTunnel(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, http.StatusNotFound, "tunnel not found")
 		return
 	}
+	beforeSnapshot := existing
 
 	var in TunnelInput
 	if err := s.readJSON(r, &in); err != nil {
@@ -1152,6 +1153,9 @@ func (s *Server) handleUpdateTunnel(w http.ResponseWriter, r *http.Request) {
 		_ = s.applyTunnelForwards(ctx, existing.ID)
 	}
 
+	// Best-effort sync transport changes to the paired peer BEFORE restarting local engine
+	confirmPeerSync := s.stagePeerSync(&beforeSnapshot, &existing)
+
 	// Snapshot latest interface bytes before restarting/stopping the engine
 	s.sampleTunnelTraffic(ctx, &existing)
 
@@ -1159,6 +1163,9 @@ func (s *Server) handleUpdateTunnel(w http.ResponseWriter, r *http.Request) {
 	unitName := fmt.Sprintf("zeroban-engine@%s.service", existing.Name)
 	if existing.Enabled {
 		_, _ = sysutil.Run(ctx, 5*time.Second, "systemctl", "restart", unitName)
+		if confirmPeerSync != nil {
+			confirmPeerSync()
+		}
 	} else {
 		_, _ = sysutil.Run(ctx, 5*time.Second, "systemctl", "stop", unitName)
 	}

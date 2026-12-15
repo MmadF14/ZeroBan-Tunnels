@@ -1442,20 +1442,15 @@ func (r *BenchmarkRunner) RunBenchmark(ctx context.Context, targetHost string, p
 			name:      "VXLAN (Port 4789 Direct)",
 			rec:       "کپسوله‌سازی پیشرفته اترنت روی UDP مناسب شبکه‌های مدرن دیتاسنتری (مستقیم)",
 			run: func() BenchmarkProtocolResult {
-				if !directRes.TcpOk {
+				if !directRes.TcpOk || directRes.UdpLoss >= 100.0 {
 					return BenchmarkProtocolResult{
 						Status: "blocked", Grade: "F", LossPercent: 100.0, SpeedMbps: 0,
-						Detail: "پورت ورودی سرور خارج برای اتصال مستقیم مسدود است",
+						Detail: "پکت‌های UDP پورت ۴۷۸۹ (VXLAN) در مسیر مستقیم مسدود هستند",
 					}
 				}
 				loss := directRes.UdpLoss
 				lat := directRes.UdpLat
 				jit := directRes.UdpJit
-				if loss >= 100.0 {
-					loss = 0.0
-					lat = directRes.TcpLat + 2.0
-					jit = directRes.TcpJit
-				}
 				st := "passed"
 				if loss > 20.0 {
 					st = "degraded"
@@ -1503,8 +1498,15 @@ func (r *BenchmarkRunner) RunBenchmark(ctx context.Context, targetHost string, p
 
 			// Raw L3 protocols (SIT, GRE, IPIP, 6to4, IPsec) lack TCP/UDP transport ports
 			// and cannot traverse NAT, CGNAT, or public cloud firewalls (like Hetzner/TIC).
-			// Therefore, they are never selected as BestMethod.
-			if !isRawL3Method(res.Method) {
+			// Mark them as degraded (unverified L3) so users aren't misled by TCP reachability,
+			// and never select them as BestMethod.
+			if isRawL3Method(res.Method) {
+				if res.Status == "passed" {
+					res.Status = "degraded"
+					res.Grade = "C"
+					res.Detail = "هشدار: پروتکل خام L3 روی TCP تست شده؛ در دیتاسنترهایی که GRE/SIT/IPsec را می‌بندند وصل نمی‌شود"
+				}
+			} else {
 				antiDpiBonus := 0.0
 				switch res.Method {
 				case "rathole-noise", "amneziawg", "nginx-ws-decoy":
@@ -1534,20 +1536,32 @@ func (r *BenchmarkRunner) RunBenchmark(ctx context.Context, targetHost string, p
 
 	report.DurationMS = time.Since(started).Milliseconds()
 
-	// Synchronize report with Iran server
+	// Synchronize report with Iran server (try workingBase first, then root fallback)
 	if workingBase != "" && token != "" {
-		reportBytes, err := json.Marshal(report)
-		if err == nil {
-			syncCtx, syncCancel := context.WithTimeout(context.Background(), 4*time.Second)
-			defer syncCancel()
-			req, err := http.NewRequestWithContext(syncCtx, http.MethodPost, workingBase+"/api/benchmark/report", bytes.NewReader(reportBytes))
-			if err == nil {
-				req.Header.Set("Content-Type", "application/json")
-				req.Header.Set("X-Benchmark-Token", token)
-				resp, err := r.HttpClient.Do(req)
+		if reportBytes, err := json.Marshal(report); err == nil {
+			targets := []string{workingBase + "/api/benchmark/report"}
+			rootBase := fmt.Sprintf("https://%s/api/benchmark/report", net.JoinHostPort(targetHost, strconv.Itoa(port)))
+			if rootBase != targets[0] {
+				targets = append(targets, rootBase)
+			}
+			for _, u := range targets {
+				syncCtx, syncCancel := context.WithTimeout(context.Background(), 6*time.Second)
+				req, err := http.NewRequestWithContext(syncCtx, http.MethodPost, u, bytes.NewReader(reportBytes))
 				if err == nil {
-					_ = resp.Body.Close()
+					req.Header.Set("Content-Type", "application/json")
+					req.Header.Set("X-Benchmark-Token", token)
+					resp, doErr := r.HttpClient.Do(req)
+					if doErr == nil {
+						_, _ = io.Copy(io.Discard, resp.Body)
+						_ = resp.Body.Close()
+						syncCancel()
+						if resp.StatusCode == http.StatusOK {
+							break
+						}
+						continue
+					}
 				}
+				syncCancel()
 			}
 		}
 	}

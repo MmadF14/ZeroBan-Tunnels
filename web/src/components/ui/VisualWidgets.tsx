@@ -298,7 +298,7 @@ export const ModalShell: React.FC<ModalShellProps> = ({
   if (!open) return null;
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-slate-950/75 backdrop-blur-md overflow-y-auto"
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-slate-900/20 dark:bg-slate-950/75 backdrop-blur-sm overflow-y-auto"
       onClick={onClose}
     >
       <div

@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"net/netip"
 	"strconv"
 	"strings"
 
@@ -236,36 +237,67 @@ func (in *TunnelInput) ToTunnel(ctx context.Context, st *store.Store) (*config.T
 		t.IranAddr = "127.0.0.1"
 	}
 
-	cleanSubnet := strings.TrimSpace(in.Subnet)
-	if cleanSubnet != "" && !strings.Contains(cleanSubnet, "/") {
-		cleanSubnet += "/30"
-	}
-	if cleanSubnet != "" {
-		t.Subnet = cleanSubnet
-	}
-	if t.Subnet == "" || t.Validate() != nil {
-		used := make(map[int]bool)
-		if st != nil {
-			tunnels, _ := st.ListTunnels(ctx)
-			for _, ex := range tunnels {
-				var n int
-				if _, err := fmt.Sscanf(ex.Subnet, "10.88.%d.0/30", &n); err == nil {
-					used[n] = true
-				}
-			}
-		}
-		next := 1
-		for used[next] {
-			next++
-		}
-		t.Subnet = fmt.Sprintf("10.88.%d.0/30", next)
-	}
-
 	sec, err := ParseSecret(in.Secret)
 	if err != nil {
 		return nil, nil, err
 	}
 	t.Secret = sec
+
+	// Collect already-used /30 prefixes on other tunnels so we never collide IPs on the same host.
+	usedPrefixes := make(map[netip.Prefix]bool)
+	if st != nil {
+		tunnels, _ := st.ListTunnels(ctx)
+		for _, ex := range tunnels {
+			if in.ID != 0 && ex.ID == in.ID {
+				continue
+			}
+			if p, pErr := netip.ParsePrefix(ex.Subnet); pErr == nil {
+				usedPrefixes[p.Masked()] = true
+			}
+		}
+	}
+
+	cleanSubnet := strings.TrimSpace(in.Subnet)
+	if cleanSubnet != "" && !strings.Contains(cleanSubnet, "/") {
+		cleanSubnet += "/30"
+	}
+	validCustom := false
+	if cleanSubnet != "" {
+		if p, pErr := netip.ParsePrefix(cleanSubnet); pErr == nil && p.Addr().Is4() && p.Bits() == 30 {
+			masked := p.Masked()
+			if !usedPrefixes[masked] {
+				t.Subnet = masked.String()
+				validCustom = true
+			}
+		}
+	}
+	if !validCustom {
+		// Auto-allocate next free 10.88.<N>.0/30 (Iran=.1 odd, Kharej=.2 even)
+		allocated := false
+		for n := 1; n <= 254; n++ {
+			cand := netip.MustParsePrefix(fmt.Sprintf("10.88.%d.0/30", n))
+			if !usedPrefixes[cand] {
+				t.Subnet = cand.String()
+				allocated = true
+				break
+			}
+		}
+		if !allocated {
+			for n := 1; n <= 254; n++ {
+				for host := 4; host <= 252; host += 4 {
+					cand := netip.MustParsePrefix(fmt.Sprintf("10.88.%d.%d/30", n, host))
+					if !usedPrefixes[cand] {
+						t.Subnet = cand.String()
+						allocated = true
+						break
+					}
+				}
+				if allocated {
+					break
+				}
+			}
+		}
+	}
 	t.AWGJc = in.AWGJc
 	t.AWGJmin = in.AWGJmin
 	t.AWGJmax = in.AWGJmax

@@ -268,7 +268,7 @@ export const NodeTopology: React.FC<NodeTopologyProps> = ({
               </div>
 
               {/* Stage 3: Encrypted Anti-DPI Core */}
-              <div className="p-4 rounded-2xl bg-gradient-to-b from-emerald-500/10 via-cyan-500/5 to-indigo-500/10 dark:from-emerald-500/12 dark:via-[#0f1a33] dark:to-cyan-500/12 border border-cyan-500/35 flex flex-col items-center justify-between text-center min-h-[144px] shadow-sm">
+              <div className="relative z-10 p-4 rounded-2xl bg-gradient-to-b from-emerald-50 via-white to-indigo-50 dark:from-[#0f222c] dark:via-[#0f1a33] dark:to-[#151c38] border border-cyan-500/35 flex flex-col items-center justify-between text-center min-h-[144px] shadow-sm">
                 <div className="flex items-center gap-1.5 text-xs font-mono font-extrabold text-cyan-600 dark:text-cyan-300">
                   <Lock className="w-3.5 h-3.5" />
                   <span>{activeTunnel.method}</span>

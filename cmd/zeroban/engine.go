@@ -4,12 +4,16 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/netip"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"syscall"
+	"time"
 
+	"github.com/MmadF14/zeroban-tunnels/internal/agent"
 	"github.com/MmadF14/zeroban-tunnels/internal/carrier"
 	"github.com/MmadF14/zeroban-tunnels/internal/carrier/kerneltun"
 	"github.com/MmadF14/zeroban-tunnels/internal/carrier/rathole"
@@ -140,20 +144,44 @@ func runEngine(name string) error {
 		defer c.Close()
 
 		logger.Info("kernel tunnel active; running native line-rate routing", "method", t.EffectiveMethod(), "role", t.Role, "port", t.EffectivePort())
+		ctrlSrv := startEngineControlServer(st, &t, localIP, logger)
+		if ctrlSrv != nil {
+			defer func() {
+				stopCtx, stopCancel := context.WithTimeout(context.Background(), 3*time.Second)
+				defer stopCancel()
+				_ = ctrlSrv.Stop(stopCtx)
+			}()
+		}
 		<-ctx.Done()
 		return nil
+	}
+
+	tunMTU := t.MTU
+	effMethod := t.EffectiveMethod()
+	if (effMethod == config.MethodRUDPFEC || effMethod == config.MethodKCPFEC || (effMethod == config.MethodUDPAEAD && t.FECEnabled)) && tunMTU > 1320 {
+		// Prevent UDP+FEC+AEAD outer packet fragmentation (>1472B Ethernet/PPPoE payload)
+		tunMTU = 1320
 	}
 
 	tunDev, err := tun.Create(tun.Config{
 		Name:  t.Name,
 		Local: localIP,
 		Peer:  peerIP,
-		MTU:   t.MTU,
+		MTU:   tunMTU,
 	})
 	if err != nil {
 		return fmt.Errorf("create TUN device zb-%s: %w", t.Name, err)
 	}
 	defer tunDev.Close()
+
+	ctrlSrv := startEngineControlServer(st, &t, localIP, logger)
+	if ctrlSrv != nil {
+		defer func() {
+			stopCtx, stopCancel := context.WithTimeout(context.Background(), 3*time.Second)
+			defer stopCancel()
+			_ = ctrlSrv.Stop(stopCtx)
+		}()
+	}
 
 	var c carrier.Carrier
 	switch t.EffectiveMethod() {
@@ -307,4 +335,23 @@ func runEngine(name string) error {
 
 	logger.Info("starting zeroban engine", "method", t.EffectiveMethod(), "role", t.Role, "port", t.EffectivePort())
 	return eng.Run(ctx)
+}
+
+func startEngineControlServer(st *store.Store, t *config.Tunnel, localIP netip.Addr, logger *slog.Logger) *agent.ControlServer {
+	if len(t.Secret) != config.SecretSize || !localIP.IsValid() {
+		return nil
+	}
+	addr := net.JoinHostPort(localIP.String(), strconv.Itoa(config.DefaultAgentPort))
+	cs := agent.NewControlServer(agent.ControlServerConfig{
+		TunnelName: t.Name,
+		Role:       t.Role,
+		Secret:     t.Secret,
+		ListenAddr: addr,
+	}, nil, nil, logger)
+	cs.SetConfigSyncer(agent.NewSafeConfigSyncer(st, nil, logger))
+	if err := cs.Start(); err != nil {
+		logger.Warn("control server failed to bind tunnel IP (remote sync unavailable)", "addr", addr, "err", err.Error())
+		return nil
+	}
+	return cs
 }

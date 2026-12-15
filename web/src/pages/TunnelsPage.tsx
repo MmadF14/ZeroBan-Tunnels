@@ -665,7 +665,7 @@ export const TunnelsPage: React.FC<TunnelsPageProps> = ({ onSelectTunnel }) => {
 
       {/* Modal: New Tunnel Wizard */}
       {showNewModal && (
-        <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 overflow-hidden">
+        <div className="fixed inset-0 z-50 bg-slate-900/20 dark:bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-hidden">
           <div className="relative w-full max-w-3xl max-h-[92vh] flex flex-col animate-slide-up-fade">
             <NewTunnelWizard
               onComplete={() => {

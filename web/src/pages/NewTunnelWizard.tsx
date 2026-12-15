@@ -236,7 +236,21 @@ export const NewTunnelWizard: React.FC<NewTunnelWizardProps> = ({ preset, onComp
   const [name, setName] = useState('');
   const [thisServerIP, setThisServerIP] = useState('');
   const [subnet, setSubnet] = useState('');
+  const [suggestedSubnet, setSuggestedSubnet] = useState('10.88.1.0/30');
   const [port, setPort] = useState('');
+
+  useEffect(() => {
+    api.listTunnels().then((tuns) => {
+      const used = new Set<string>(tuns.map((t: any) => (t.subnet || t.Subnet || '').trim()));
+      for (let n = 1; n <= 254; n++) {
+        const cand = `10.88.${n}.0/30`;
+        if (!used.has(cand)) {
+          setSuggestedSubnet(cand);
+          break;
+        }
+      }
+    }).catch(() => {});
+  }, []);
   const [secret, setSecret] = useState('');
   const [mtu, setMtu] = useState('');
   const [sni, setSni] = useState('');
@@ -960,8 +974,11 @@ export const NewTunnelWizard: React.FC<NewTunnelWizardProps> = ({ preset, onComp
                     <input type="text" dir="ltr" placeholder="Auto-detect" value={thisServerIP} onChange={(e) => setThisServerIP(e.target.value)} className="zb-input font-mono" />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-semibold text-slate-500 mb-1">ساب‌نت تانل (Subnet)</label>
-                    <input type="text" dir="ltr" placeholder="10.88.1.0/30" value={subnet} onChange={(e) => setSubnet(e.target.value)} className="zb-input font-mono" />
+                    <label className="block text-[11px] font-semibold text-slate-500 mb-1">ساب‌نت تانل (Subnet — خودکار بدون تداخل)</label>
+                    <input type="text" dir="ltr" placeholder={suggestedSubnet} value={subnet} onChange={(e) => setSubnet(e.target.value)} className="zb-input font-mono" />
+                    <p className="text-[10px] text-slate-400 mt-1" dir="ltr">
+                      Auto: {(subnet.trim() || suggestedSubnet).replace(/\.0\/30$/, '.1')} (Iran) ↔ {(subnet.trim() || suggestedSubnet).replace(/\.0\/30$/, '.2')} (Kharej)
+                    </p>
                   </div>
                   <div>
                     <label className="block text-[11px] font-semibold text-slate-500 mb-1">پورت حامل (Port)</label>

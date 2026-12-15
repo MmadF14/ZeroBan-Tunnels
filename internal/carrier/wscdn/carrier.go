@@ -1,6 +1,7 @@
 package wscdn
 
 import (
+	"bufio"
 	"context"
 	"crypto/hmac"
 	"crypto/rand"
@@ -35,7 +36,7 @@ const (
 	maxClockSkew    = 60 * time.Second
 	pingInterval    = 15 * time.Second
 	pongTimeout     = 35 * time.Second
-	recvQueueSize   = 512
+	recvQueueSize   = 4096
 )
 
 var (
@@ -176,8 +177,12 @@ func (c *Carrier) Send(pkt []byte) error {
 		return errors.New("wscdn: carrier not connected")
 	}
 
+	// Copy packet so caller buffer reuse never corrupts queued frames.
+	cp := make([]byte, len(pkt))
+	copy(cp, pkt)
+
 	select {
-	case ch <- pkt:
+	case ch <- cp:
 		c.counters.AddTx(1, uint64(len(pkt)))
 		return nil
 	default:
@@ -413,8 +418,8 @@ func tuneWSTCPConn(conn net.Conn) {
 		_ = tcpConn.SetNoDelay(true)
 		_ = tcpConn.SetKeepAlive(true)
 		_ = tcpConn.SetKeepAlivePeriod(20 * time.Second)
-		_ = tcpConn.SetReadBuffer(4 * 1024 * 1024)
-		_ = tcpConn.SetWriteBuffer(4 * 1024 * 1024)
+		// Do NOT set fixed SO_RCVBUF/SO_SNDBUF on TCP sockets: doing so disables
+		// Linux kernel TCP Dynamic Receive Window Auto-Tuning (DRS + BBR).
 	}
 }
 
@@ -486,7 +491,22 @@ func (c *Carrier) runSession(conn net.Conn, sealer *crypto.Sealer, opener *crypt
 	defer sessionCancel()
 
 	var wg sync.WaitGroup
+	var writeMu sync.Mutex
+	bw := bufio.NewWriterSize(conn, 64*1024)
+	br := bufio.NewReaderSize(conn, 64*1024)
 	wg.Add(3)
+
+	writeCtrlFrame := func(op byte, payload []byte) error {
+		writeMu.Lock()
+		defer writeMu.Unlock()
+		_ = conn.SetWriteDeadline(time.Now().Add(5 * time.Second))
+		err := WriteFrame(bw, op, payload, isClient)
+		if err == nil {
+			err = bw.Flush()
+		}
+		_ = conn.SetWriteDeadline(time.Time{})
+		return err
+	}
 
 	// Ping keepalive loop
 	go func() {
@@ -499,10 +519,7 @@ func (c *Carrier) runSession(conn net.Conn, sealer *crypto.Sealer, opener *crypt
 			case <-sessionCtx.Done():
 				return
 			case <-ticker.C:
-				_ = conn.SetWriteDeadline(time.Now().Add(5 * time.Second))
-				err := WriteFrame(conn, OpcodePing, []byte("zb-ping"), isClient)
-				_ = conn.SetWriteDeadline(time.Time{})
-				if err != nil {
+				if err := writeCtrlFrame(OpcodePing, []byte("zb-ping")); err != nil {
 					sessionCancel()
 					return
 				}
@@ -510,9 +527,10 @@ func (c *Carrier) runSession(conn net.Conn, sealer *crypto.Sealer, opener *crypt
 		}
 	}()
 
-	// Write pump
+	// Write pump (batched with bufio.Writer under writeMu for high TLS 1.3 throughput)
 	go func() {
 		defer wg.Done()
+		var frameBuf []byte
 		for {
 			select {
 			case <-sessionCtx.Done():
@@ -521,21 +539,55 @@ func (c *Carrier) runSession(conn net.Conn, sealer *crypto.Sealer, opener *crypt
 				if !ok {
 					return
 				}
-				// Seal packet: [8B seq][ciphertext][tag]
-				seq, sealed, err := sealer.Seal(nil, pkt, nil)
-				if err != nil {
-					c.log.Error("wscdn seal error", "err", err)
-					continue
+				writeMu.Lock()
+				_ = conn.SetWriteDeadline(time.Now().Add(10 * time.Second))
+				batchBytes := 0
+				writeErr := error(nil)
+
+				for {
+					seq, sealed, err := sealer.Seal(nil, pkt, nil)
+					if err != nil {
+						c.log.Error("wscdn seal error", "err", err)
+					} else {
+						need := 8 + len(sealed)
+						if cap(frameBuf) < need {
+							frameBuf = make([]byte, need)
+						}
+						framePayload := frameBuf[:need]
+						binary.BigEndian.PutUint64(framePayload[0:8], seq)
+						copy(framePayload[8:], sealed)
+
+						if err := WriteFrame(bw, OpcodeBinary, framePayload, isClient); err != nil {
+							writeErr = err
+							break
+						}
+						batchBytes += need
+					}
+
+					// Drain any immediately queued packets into the same TLS record flush (up to 32KB)
+					if batchBytes >= 32*1024 {
+						break
+					}
+					select {
+					case nextPkt, more := <-sendQueue:
+						if !more {
+							writeErr = io.EOF
+							break
+						}
+						pkt = nextPkt
+						continue
+					default:
+					}
+					break
 				}
 
-				framePayload := make([]byte, 8+len(sealed))
-				binary.BigEndian.PutUint64(framePayload[0:8], seq)
-				copy(framePayload[8:], sealed)
-
-				_ = conn.SetWriteDeadline(time.Now().Add(10 * time.Second))
-				err = WriteFrame(conn, OpcodeBinary, framePayload, isClient)
+				if writeErr == nil {
+					writeErr = bw.Flush()
+				}
 				_ = conn.SetWriteDeadline(time.Time{})
-				if err != nil {
+				writeMu.Unlock()
+
+				if writeErr != nil {
 					sessionCancel()
 					return
 				}
@@ -554,7 +606,7 @@ func (c *Carrier) runSession(conn net.Conn, sealer *crypto.Sealer, opener *crypt
 			}
 
 			_ = conn.SetReadDeadline(time.Now().Add(pongTimeout))
-			opcode, payload, err := ReadFrame(conn)
+			opcode, payload, err := ReadFrame(br)
 			_ = conn.SetReadDeadline(time.Time{})
 			if err != nil {
 				if !errors.Is(err, io.EOF) && sessionCtx.Err() == nil {
@@ -565,9 +617,7 @@ func (c *Carrier) runSession(conn net.Conn, sealer *crypto.Sealer, opener *crypt
 
 			switch opcode {
 			case OpcodePing:
-				_ = conn.SetWriteDeadline(time.Now().Add(5 * time.Second))
-				_ = WriteFrame(conn, OpcodePong, payload, isClient)
-				_ = conn.SetWriteDeadline(time.Time{})
+				_ = writeCtrlFrame(OpcodePong, payload)
 			case OpcodePong:
 				// Keepalive confirmed
 			case OpcodeClose:
